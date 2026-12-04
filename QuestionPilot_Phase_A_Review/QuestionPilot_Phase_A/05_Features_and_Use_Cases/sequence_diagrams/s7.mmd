@@ -1,0 +1,17 @@
+sequenceDiagram
+  autonumber
+  actor Ad as Admin
+  participant W as Web app
+  participant L as Users Lambda
+  participant C as Cognito
+  participant D as DynamoDB
+  actor N as New user
+  Ad->>W: Add user (name, email, role, expertise)
+  W->>L: POST /api/users
+  L->>L: check admin group, validate input
+  L->>C: AdminCreateUser (temporary password, suppress email)
+  L->>C: AdminAddUserToGroup (admin or user)
+  L->>D: store profile and expertise
+  L-->>W: user + one-time temporary password
+  Ad-->>N: hands over temporary password
+  N->>C: first sign-in, sets own password

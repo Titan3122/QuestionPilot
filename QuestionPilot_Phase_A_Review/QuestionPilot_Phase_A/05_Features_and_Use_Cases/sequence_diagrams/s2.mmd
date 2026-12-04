@@ -1,0 +1,27 @@
+sequenceDiagram
+  autonumber
+  actor Ad as Admin
+  participant W as Web app
+  participant L as Documents Lambda
+  participant S as S3 documents
+  participant E as EventBridge
+  participant I as ingest_document
+  participant B as Bedrock
+  participant R as Aurora
+  Ad->>W: choose file
+  W->>L: POST /api/documents/upload-url (name, type, size)
+  L->>L: validate type and size
+  L-->>W: pre-signed PUT URL
+  W->>S: PUT file
+  S-->>E: Object Created event
+  E->>I: invoke
+  I->>S: get object
+  I->>I: extract text, split into chunks
+  loop each chunk
+    I->>B: embed (Titan v2)
+    B-->>I: vector 1024
+  end
+  I->>R: insert version and chunks
+  I->>R: set status ACTIVE
+  W->>L: GET /api/documents (poll)
+  L-->>W: status ACTIVE, chunk count

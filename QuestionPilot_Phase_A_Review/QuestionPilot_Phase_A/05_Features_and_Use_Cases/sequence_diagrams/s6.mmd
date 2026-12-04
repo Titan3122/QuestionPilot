@@ -1,0 +1,14 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as Web app
+  participant Q as Questionnaires Lambda
+  participant D as DynamoDB
+  participant S as S3 questionnaires
+  U->>W: click Export .xlsx
+  W->>Q: GET /questionnaires/{id}/export-url
+  Q->>D: check status = COMPLETED and ownership
+  Q->>S: create pre-signed GET URL (15 min)
+  Q-->>W: URL
+  W->>S: download workbook (answers in answer column)
+  S-->>U: file

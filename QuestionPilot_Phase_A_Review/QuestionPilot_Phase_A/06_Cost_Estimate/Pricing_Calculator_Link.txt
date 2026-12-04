@@ -1,0 +1,4 @@
+PASTE THE PUBLIC LINK OF THE AWS PRICING CALCULATOR ESTIMATE HERE
+(created by the team; see section 6 of QuestionPilot_Cost_Assumptions.docx)
+
+Also save the exported PDF in this folder as: QuestionPilot_Pricing_Calculator.pdf

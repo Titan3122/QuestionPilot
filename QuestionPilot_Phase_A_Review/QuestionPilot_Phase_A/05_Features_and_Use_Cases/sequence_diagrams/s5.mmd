@@ -1,0 +1,24 @@
+sequenceDiagram
+  autonumber
+  actor Rv as Reviewer
+  participant W as Web app
+  participant T as Tasks Lambda
+  participant D as DynamoDB
+  participant R as Aurora
+  participant SF as Step Functions
+  Rv->>W: open My tasks
+  W->>T: GET /api/tasks?status=OPEN
+  T->>D: query by assignee
+  T-->>W: task list
+  Rv->>W: open a task
+  W->>T: GET /api/tasks/{id}
+  T-->>W: question, draft, confidence, sources
+  Rv->>W: edit answer, click Approve
+  W->>T: POST /api/tasks/{id}/resolve (APPROVE or EDIT)
+  T->>D: update question and task
+  T->>R: upsert answer in library (CURRENT)
+  alt no open tasks left in questionnaire
+    T->>SF: SendTaskSuccess
+    SF->>SF: finalize and export workbook
+  end
+  T-->>W: updated task

@@ -1,0 +1,28 @@
+sequenceDiagram
+  autonumber
+  actor Ad as Admin
+  participant S as S3 documents
+  participant I as ingest_document
+  participant R as Aurora
+  participant F as flag_outdated
+  participant B as Bedrock
+  participant T as DynamoDB tasks
+  actor Rv as Reviewer
+  Ad->>S: upload Security_Policy.pdf (same name, new version)
+  S->>I: Object Created
+  I->>R: previous chunks set active = false, new chunks stored
+  I->>F: invoke asynchronously (doc_id, old and new version)
+  F->>R: find library answers citing old version
+  F->>R: set status = OUTDATED
+  loop each outdated answer
+    F->>B: retrieve from new chunks and draft answer
+    F->>T: create REVALIDATE task (assignee by category)
+  end
+  Rv->>T: open task, compare old and new answer
+  alt Approve new
+    Rv->>R: replace answer, status CURRENT
+  else Keep old
+    Rv->>R: status CURRENT, sources point to new version
+  else Retire
+    Rv->>R: status RETIRED
+  end

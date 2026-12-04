@@ -1,0 +1,22 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as Web app
+  participant C as Cognito
+  participant A as API Gateway
+  participant L as Users Lambda
+  participant D as DynamoDB
+  U->>W: email + password
+  W->>C: InitiateAuth (SRP)
+  alt first sign-in
+    C-->>W: NEW_PASSWORD_REQUIRED
+    U->>W: new password
+    W->>C: RespondToAuthChallenge
+  end
+  C-->>W: ID, access and refresh tokens
+  W->>A: GET /api/me (Bearer token)
+  A->>C: validate JWT (JWKS)
+  A->>L: invoke with claims
+  L->>D: get or create user profile
+  L-->>W: id, name, role, expertise
+  W-->>U: Dashboard (admin menu if role = admin)

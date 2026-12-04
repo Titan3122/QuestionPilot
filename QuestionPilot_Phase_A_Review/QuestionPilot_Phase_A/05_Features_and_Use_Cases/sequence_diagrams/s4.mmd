@@ -1,0 +1,35 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant W as Web app
+  participant Q as Questionnaires Lambda
+  participant S as S3 questionnaires
+  participant SF as Step Functions
+  participant K as answer_question
+  participant R as Aurora
+  participant B as Bedrock
+  participant D as DynamoDB
+  U->>W: choose .xlsx
+  W->>Q: POST /questionnaires/upload-url
+  Q-->>W: questionnaire_id + pre-signed URL
+  W->>S: PUT workbook
+  W->>Q: POST /{id}/preview
+  Q->>S: read workbook
+  Q-->>W: proposed sheet, header row, columns
+  U->>W: confirm mapping
+  W->>Q: POST /{id}/start
+  Q->>SF: start execution
+  SF->>SF: parse workbook into questions
+  loop Map over questions (concurrency 5)
+    SF->>K: question
+    K->>B: embed question
+    K->>R: nearest CURRENT library answer
+    alt similarity >= 0.93
+      K->>D: store reused answer
+    else
+      K->>R: top document chunks
+      K->>B: generate answer + support score
+      K->>D: store answer, confidence, status
+    end
+  end
+  SF->>SF: wait for review (task token)
