@@ -1,0 +1,41 @@
+ref,question,expected_coverage,evidence_or_note
+SEC-001,Is customer data encrypted at rest? Please state the algorithm.,CLEAR,AES-256
+SEC-002,Is data encrypted while it travels over the network?,CLEAR,TLS 1.2
+SEC-003,Do you require multi-factor authentication for staff who access production?,CLEAR,mandatory for every employee
+SEC-004,What is the minimum password length that you enforce?,CLEAR,14 characters
+SEC-005,How often do you scan your systems for vulnerabilities?,CLEAR,every week
+SEC-006,Do you have an independent penetration test performed? How often?,CLEAR,once a year
+SEC-007,For how long do you keep security logs?,CLEAR,retained for 90 days
+SEC-008,Describe the phases of your incident response process.,CLEAR,four phases
+SEC-009,Within what time frame do you notify customers about a personal data breach?,CLEAR,72 hours
+SEC-010,Do you have a 24/7 on-call security function?,CLEAR,24 hours a day
+SEC-011,How often is your incident response plan tested?,CLEAR,twice a year
+SEC-012,Have you appointed a Data Protection Officer?,CLEAR,Data Protection Officer
+SEC-013,Which role do you have under the GDPR for our data?,CLEAR,data processor
+SEC-014,In which regions can our data be stored?,CLEAR,Frankfurt
+SEC-015,Please list your subprocessors.,CLEAR,Datadog
+SEC-016,What happens to our data when the contract ends?,CLEAR,within 30 days
+SEC-017,What are your recovery time and recovery point objectives?,CLEAR,RTO
+SEC-018,"How long are backups retained, and are they encrypted?",CLEAR,35 days
+SEC-019,What uptime do you commit to in your SLA?,CLEAR,99.9 percent
+SEC-020,Do you hold a SOC 2 Type II report?,CLEAR,SOC 2 Type II
+SEC-021,Are you ISO 27001 certified?,CLEAR,ISO/IEC 27001
+SEC-022,Do all employees go through background checks?,CLEAR,Background checks
+SEC-023,How quickly is access removed when an employee leaves?,CLEAR,within 24 hours
+SEC-024,Do employees receive security awareness training?,CLEAR,security awareness training
+SEC-025,Do you perform background checks on contractors and temporary staff?,PARTIAL,documents mention employees only
+SEC-026,How often must users change their passwords?,PARTIAL,documents give a length rule but no rotation period
+SEC-027,"Is customer data physically protected in the data centers (guards, access control, CCTV)?",PARTIAL,documents name AWS hosting but no physical controls
+SEC-028,Describe how you separate customer data from each other (multi-tenancy).,PARTIAL,documents mention network and account separation only
+SEC-029,"Do you have a documented business continuity plan, separate from disaster recovery?",PARTIAL,only disaster recovery is described
+SEC-030,Are you compliant with PCI DSS?,PARTIAL,documents say no own certification; Stripe is certified
+SEC-031,Do you have a HITRUST CSF certification?,NOT_COVERED,HITRUST
+SEC-032,Will you sign a HIPAA Business Associate Agreement?,PARTIAL,documents say no BAAs are signed
+SEC-033,Does your platform support single sign-on with SAML 2.0?,NOT_COVERED,SAML
+SEC-034,Do you support customer-managed encryption keys (BYOK)?,NOT_COVERED,BYOK
+SEC-035,Do you use hardware security modules (HSMs) to protect keys?,NOT_COVERED,HSM
+SEC-036,Do you run a bug bounty program?,NOT_COVERED,bug bounty
+SEC-037,What amount of cyber liability insurance do you carry?,NOT_COVERED,insurance
+SEC-038,Is source code escrow available to customers?,NOT_COVERED,escrow
+SEC-039,Who is the auditor of your SOC 2 report?,NOT_COVERED,auditor
+SEC-040,How many employees does your company have?,NOT_COVERED,headcount

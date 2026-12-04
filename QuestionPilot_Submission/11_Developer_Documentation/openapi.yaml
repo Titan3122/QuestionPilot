@@ -1,0 +1,593 @@
+openapi: 3.0.3
+info:
+  title: QuestionPilot API
+  version: 1.0.0
+  description: |
+    REST API of QuestionPilot (HTTP API on Amazon API Gateway, one Lambda function per resource group).
+
+    * Every request needs `Authorization: Bearer <Cognito ID token>`.
+    * Roles come from the Cognito group claim: `admin` or `user`. Operations marked **admin only** return 403 for `user`.
+    * All paths are served below the CloudFront domain, so the browser calls them same-origin.
+    * Errors always use the `Error` schema.
+servers:
+  - url: https://{cloudfront_domain}
+    variables:
+      cloudfront_domain:
+        default: dxxxxxxxxxxxxx.cloudfront.net
+security:
+  - cognitoJwt: []
+tags:
+  - name: Profile
+  - name: Users
+  - name: Documents
+  - name: Questionnaires
+  - name: Tasks
+  - name: Library
+  - name: Dashboard
+  - name: Settings
+
+paths:
+  /api/me:
+    get:
+      tags: [Profile]
+      operationId: getMe
+      summary: Profile of the signed-in user (created on first call if missing)
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /api/users:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      summary: List all users (admin only)
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/User'}}}}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Create a user with a one-time temporary password (admin only)
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/UserCreate'}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/UserWithPassword'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: A user with this email already exists, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+
+  /api/users/{user_id}:
+    patch:
+      tags: [Users]
+      operationId: updateUser
+      summary: Change name, role, expertise or active flag (admin only)
+      parameters: [{$ref: '#/components/parameters/UserId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/UserUpdate'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/users/{user_id}/reset-password:
+    post:
+      tags: [Users]
+      operationId: resetUserPassword
+      summary: Set a new one-time temporary password (admin only)
+      parameters: [{$ref: '#/components/parameters/UserId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/UserWithPassword'}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/documents:
+    get:
+      tags: [Documents]
+      operationId: listDocuments
+      summary: List knowledge-base documents with their current version and status
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Document'}}}}}}}
+
+  /api/documents/upload-url:
+    post:
+      tags: [Documents]
+      operationId: createDocumentUploadUrl
+      summary: Get a pre-signed S3 PUT URL for a new document or a new version (admin only)
+      description: Uploading a file whose name matches an existing document (case-insensitive) creates a new version of that document.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/DocumentUploadRequest'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/UploadUrl'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/documents/{doc_id}:
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      summary: One document with all its versions
+      parameters: [{$ref: '#/components/parameters/DocId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/DocumentDetail'}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Documents]
+      operationId: deleteDocument
+      summary: Remove a document from the knowledge base and flag dependent answers (admin only)
+      parameters: [{$ref: '#/components/parameters/DocId'}]
+      responses:
+        '202': {description: Accepted; dependent library answers are being flagged}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/questionnaires:
+    get:
+      tags: [Questionnaires]
+      operationId: listQuestionnaires
+      summary: List questionnaires, newest first
+      parameters:
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/QuestionnaireStatus'}}
+        - {name: mine, in: query, schema: {type: boolean}, description: Only questionnaires uploaded by the caller}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Questionnaire'}}}}}}}
+
+  /api/questionnaires/upload-url:
+    post:
+      tags: [Questionnaires]
+      operationId: createQuestionnaireUploadUrl
+      summary: Create a questionnaire record and get a pre-signed S3 PUT URL
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/QuestionnaireUploadRequest'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/UploadUrlWithId'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/questionnaires/{questionnaire_id}/preview:
+    post:
+      tags: [Questionnaires]
+      operationId: previewQuestionnaire
+      summary: Read the uploaded workbook and propose sheet, header row, question column and answer column
+      description: Optional query parameters `sheet` and `header_row` re-run the proposal for another sheet or header row.
+      parameters:
+        - {$ref: '#/components/parameters/QuestionnaireId'}
+        - {name: sheet, in: query, schema: {type: string, maxLength: 100}}
+        - {name: header_row, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionnairePreview'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/questionnaires/{questionnaire_id}/start:
+    post:
+      tags: [Questionnaires]
+      operationId: startQuestionnaire
+      summary: Start (or restart after a failure) the processing workflow
+      description: Without a body the proposed mapping is used (or the stored one on restart).
+      parameters: [{$ref: '#/components/parameters/QuestionnaireId'}]
+      requestBody:
+        content: {application/json: {schema: {$ref: '#/components/schemas/StartRequest'}}}
+      responses:
+        '202': {description: Workflow started, content: {application/json: {schema: {$ref: '#/components/schemas/Questionnaire'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Questionnaire is not in a startable state, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+
+  /api/questionnaires/{questionnaire_id}:
+    get:
+      tags: [Questionnaires]
+      operationId: getQuestionnaire
+      summary: Questionnaire with progress counters
+      parameters: [{$ref: '#/components/parameters/QuestionnaireId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Questionnaire'}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Questionnaires]
+      operationId: deleteQuestionnaire
+      summary: Delete a questionnaire, its questions, tasks and files (owner or admin)
+      parameters: [{$ref: '#/components/parameters/QuestionnaireId'}]
+      responses:
+        '204': {description: Deleted}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/questionnaires/{questionnaire_id}/questions:
+    get:
+      tags: [Questionnaires]
+      operationId: listQuestions
+      summary: Questions of a questionnaire with answer, confidence and sources
+      parameters:
+        - {$ref: '#/components/parameters/QuestionnaireId'}
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/QuestionStatus'}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 100}}
+        - {name: next_token, in: query, schema: {type: string}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Question'}}, next_token: {type: string, nullable: true}}}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/questionnaires/{questionnaire_id}/export-url:
+    get:
+      tags: [Questionnaires]
+      operationId: getQuestionnaireExportUrl
+      summary: Pre-signed download URL of the completed workbook
+      parameters: [{$ref: '#/components/parameters/QuestionnaireId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {url: {type: string}, expires_in: {type: integer}}}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Questionnaire is not completed yet, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+
+  /api/tasks:
+    get:
+      tags: [Tasks]
+      operationId: listTasks
+      summary: Review and re-validation tasks (users see their own, admins can see all)
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [OPEN, DONE], default: OPEN}}
+        - {name: assignee_id, in: query, schema: {type: string}, description: Admin only; default is the caller}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Task'}}}}}}}
+
+  /api/tasks/{task_id}:
+    get:
+      tags: [Tasks]
+      operationId: getTask
+      summary: One task with the question, draft, confidence and sources
+      parameters: [{$ref: '#/components/parameters/TaskId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/TaskDetail'}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/tasks/{task_id}/resolve:
+    post:
+      tags: [Tasks]
+      operationId: resolveTask
+      summary: Approve, edit, reassign, keep or retire
+      description: |
+        REVIEW tasks accept APPROVE, EDIT, REASSIGN.
+        REVALIDATE tasks accept APPROVE_NEW, EDIT, KEEP_OLD, RETIRE, REASSIGN.
+        Approved answers are written to the library. When the last open review of a questionnaire is resolved the workflow resumes and the workbook is exported.
+      parameters: [{$ref: '#/components/parameters/TaskId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/TaskResolve'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Task'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Task is already resolved, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+
+  /api/library:
+    get:
+      tags: [Library]
+      operationId: listLibrary
+      summary: Browse approved answers (keyword filter)
+      parameters:
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/LibraryStatus'}}
+        - {name: q, in: query, schema: {type: string, maxLength: 200}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/LibraryAnswer'}}, total: {type: integer}}}}}}
+
+  /api/library/search:
+    post:
+      tags: [Library]
+      operationId: searchLibrary
+      summary: Semantic search over current library answers
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [query], properties: {query: {type: string, minLength: 3, maxLength: 500}, limit: {type: integer, minimum: 1, maximum: 20, default: 5}}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/LibraryAnswer'}}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/library/{answer_id}:
+    get:
+      tags: [Library]
+      operationId: getLibraryAnswer
+      summary: One library answer with its sources
+      parameters: [{$ref: '#/components/parameters/AnswerId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/LibraryAnswer'}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Library]
+      operationId: retireLibraryAnswer
+      summary: Retire a library answer so it is never reused (admin only)
+      parameters: [{$ref: '#/components/parameters/AnswerId'}]
+      responses:
+        '204': {description: Retired}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/dashboard:
+    get:
+      tags: [Dashboard]
+      operationId: getDashboard
+      summary: KPIs and 30-day trend
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Dashboard'}}}}
+
+  /api/settings:
+    get:
+      tags: [Settings]
+      operationId: getSettings
+      summary: Current settings
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}}
+    put:
+      tags: [Settings]
+      operationId: putSettings
+      summary: Replace settings (admin only)
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Settings'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+components:
+  securitySchemes:
+    cognitoJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Cognito ID token; validated by the API Gateway JWT authorizer.
+  parameters:
+    UserId: {name: user_id, in: path, required: true, schema: {type: string}}
+    DocId: {name: doc_id, in: path, required: true, schema: {type: string, pattern: '^[a-z0-9][a-z0-9-]{0,99}$'}}
+    QuestionnaireId: {name: questionnaire_id, in: path, required: true, schema: {type: string, format: uuid}}
+    TaskId: {name: task_id, in: path, required: true, schema: {type: string, format: uuid}}
+    AnswerId: {name: answer_id, in: path, required: true, schema: {type: string, format: uuid}}
+  responses:
+    BadRequest: {description: Invalid input, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Unauthorized: {description: Missing or invalid token, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Forbidden: {description: Role not allowed, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    NotFound: {description: Resource not found, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string, example: VALIDATION_ERROR}
+            message: {type: string, example: "'size' must be at most 5242880 bytes"}
+            details: {type: object, additionalProperties: true}
+    Category: {type: string, enum: [security, privacy, infrastructure, legal, hr, general]}
+    Expertise: {type: string, enum: [security, privacy, infrastructure, legal, hr]}
+    Role: {type: string, enum: [admin, user]}
+    QuestionnaireStatus: {type: string, enum: [UPLOADING, UPLOADED, PROCESSING, IN_REVIEW, COMPLETED, FAILED]}
+    QuestionStatus: {type: string, enum: [PENDING, AUTO_APPROVED, NEEDS_REVIEW, APPROVED, EDITED]}
+    LibraryStatus: {type: string, enum: [CURRENT, OUTDATED, RETIRED]}
+    User:
+      type: object
+      properties:
+        user_id: {type: string}
+        email: {type: string, format: email}
+        name: {type: string}
+        role: {$ref: '#/components/schemas/Role'}
+        expertise: {type: array, items: {$ref: '#/components/schemas/Expertise'}}
+        active: {type: boolean}
+        created_at: {type: string, format: date-time}
+    UserWithPassword:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            temporary_password: {type: string, description: Shown once; the user must change it at first sign-in}
+    UserCreate:
+      type: object
+      required: [email, name, role]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        name: {type: string, minLength: 2, maxLength: 80}
+        role: {$ref: '#/components/schemas/Role'}
+        expertise: {type: array, maxItems: 5, items: {$ref: '#/components/schemas/Expertise'}}
+    UserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 2, maxLength: 80}
+        role: {$ref: '#/components/schemas/Role'}
+        expertise: {type: array, maxItems: 5, items: {$ref: '#/components/schemas/Expertise'}}
+        active: {type: boolean}
+    Document:
+      type: object
+      properties:
+        doc_id: {type: string}
+        filename: {type: string}
+        category: {$ref: '#/components/schemas/Category'}
+        status: {type: string, enum: [PROCESSING, READY, FAILED, REMOVED]}
+        current_version: {type: integer}
+        chunk_count: {type: integer}
+        updated_at: {type: string, format: date-time}
+        uploaded_by: {type: string}
+    DocumentVersion:
+      type: object
+      properties:
+        version: {type: integer}
+        status: {type: string, enum: [PROCESSING, READY, FAILED, SUPERSEDED, REMOVED]}
+        size_bytes: {type: integer}
+        chunk_count: {type: integer}
+        uploaded_by: {type: string}
+        created_at: {type: string, format: date-time}
+        error: {type: string, nullable: true}
+    DocumentDetail:
+      allOf:
+        - $ref: '#/components/schemas/Document'
+        - type: object
+          properties:
+            versions: {type: array, items: {$ref: '#/components/schemas/DocumentVersion'}}
+    DocumentUploadRequest:
+      type: object
+      required: [filename, size]
+      properties:
+        filename: {type: string, maxLength: 150, description: 'Allowed extensions: pdf, docx, txt, md'}
+        size: {type: integer, minimum: 1, maximum: 20971520}
+        category: {$ref: '#/components/schemas/Category'}
+    UploadUrl:
+      type: object
+      properties:
+        upload_url: {type: string}
+        headers: {type: object, additionalProperties: {type: string}, description: Headers the browser must send with the PUT}
+        doc_id: {type: string}
+        version: {type: integer}
+        expires_in: {type: integer}
+    UploadUrlWithId:
+      type: object
+      properties:
+        questionnaire_id: {type: string, format: uuid}
+        upload_url: {type: string}
+        headers: {type: object, additionalProperties: {type: string}}
+        expires_in: {type: integer}
+    QuestionnaireUploadRequest:
+      type: object
+      required: [filename, size]
+      properties:
+        filename: {type: string, maxLength: 150, description: Must end with .xlsx}
+        size: {type: integer, minimum: 1, maximum: 5242880}
+        customer: {type: string, maxLength: 100}
+    QuestionnairePreview:
+      type: object
+      properties:
+        sheets: {type: array, items: {type: string}}
+        sheet: {type: string}
+        header_row: {type: integer}
+        columns: {type: array, items: {type: object, properties: {index: {type: integer}, header: {type: string}}}}
+        question_column: {type: integer}
+        answer_column: {type: integer, nullable: true, description: Null means a new column is appended}
+        question_count: {type: integer}
+        sample: {type: array, maxItems: 5, items: {type: string}}
+    StartRequest:
+      type: object
+      properties:
+        sheet: {type: string}
+        header_row: {type: integer, minimum: 1}
+        question_column: {type: integer, minimum: 1}
+        answer_column: {type: integer, minimum: 1, nullable: true}
+    Questionnaire:
+      type: object
+      properties:
+        questionnaire_id: {type: string, format: uuid}
+        name: {type: string}
+        customer: {type: string}
+        status: {$ref: '#/components/schemas/QuestionnaireStatus'}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time, nullable: true}
+        total_questions: {type: integer}
+        answered: {type: integer}
+        auto_approved: {type: integer}
+        needs_review: {type: integer}
+        reviewed: {type: integer}
+        hours_saved: {type: number}
+        error: {type: string, nullable: true}
+    Source:
+      type: object
+      properties:
+        doc_id: {type: string}
+        filename: {type: string}
+        version: {type: integer}
+        chunk_id: {type: integer}
+        snippet: {type: string}
+        score: {type: number}
+    Question:
+      type: object
+      properties:
+        question_id: {type: string}
+        row: {type: integer}
+        text: {type: string}
+        category: {$ref: '#/components/schemas/Category'}
+        answer: {type: string, nullable: true}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        confidence_level: {type: string, enum: [HIGH, MEDIUM, LOW]}
+        status: {$ref: '#/components/schemas/QuestionStatus'}
+        origin: {type: string, enum: [DOCUMENTS, LIBRARY]}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+        assigned_to: {type: string, nullable: true}
+        reviewed_by: {type: string, nullable: true}
+    Task:
+      type: object
+      properties:
+        task_id: {type: string, format: uuid}
+        type: {type: string, enum: [REVIEW, REVALIDATE]}
+        status: {type: string, enum: [OPEN, DONE]}
+        title: {type: string}
+        category: {$ref: '#/components/schemas/Category'}
+        assignee_id: {type: string}
+        assignee_name: {type: string}
+        questionnaire_id: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+        resolved_at: {type: string, format: date-time, nullable: true}
+        resolution: {type: string, nullable: true}
+    TaskDetail:
+      allOf:
+        - $ref: '#/components/schemas/Task'
+        - type: object
+          properties:
+            question: {type: string}
+            draft_answer: {type: string, description: AI draft (REVIEW) or the current library answer (REVALIDATE)}
+            confidence: {type: number}
+            sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+            new_draft: {type: string, nullable: true, description: REVALIDATE only; regenerated from the new document version}
+            new_sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+            outdated_reason: {type: string, nullable: true}
+    TaskResolve:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [APPROVE, EDIT, REASSIGN, APPROVE_NEW, KEEP_OLD, RETIRE]}
+        answer: {type: string, minLength: 3, maxLength: 4000, description: Required for EDIT}
+        assignee_id: {type: string, description: Required for REASSIGN}
+        note: {type: string, maxLength: 500}
+    LibraryAnswer:
+      type: object
+      properties:
+        answer_id: {type: string, format: uuid}
+        question_text: {type: string}
+        answer_text: {type: string}
+        category: {$ref: '#/components/schemas/Category'}
+        status: {$ref: '#/components/schemas/LibraryStatus'}
+        sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
+        approved_by: {type: string}
+        approved_at: {type: string, format: date-time}
+        use_count: {type: integer}
+        outdated_reason: {type: string, nullable: true}
+        similarity: {type: number, nullable: true, description: Only in search results}
+    Dashboard:
+      type: object
+      properties:
+        questionnaires_total: {type: integer}
+        questions_total: {type: integer}
+        auto_approved_total: {type: integer}
+        reviewed_total: {type: integer}
+        automation_rate: {type: number, description: 'Share of questions answered without human work, 0..1'}
+        hours_saved_total: {type: number}
+        open_tasks: {type: integer}
+        outdated_answers: {type: integer}
+        library_size: {type: integer}
+        last_run: {type: object, nullable: true, properties: {name: {type: string}, total: {type: integer}, auto: {type: integer}, review: {type: integer}}}
+        trend: {type: array, items: {type: object, properties: {date: {type: string, format: date}, questions: {type: integer}, hours_saved: {type: number}}}}
+    Settings:
+      type: object
+      required: [auto_approve_threshold, manual_minutes_per_question, review_minutes_per_question, routing]
+      properties:
+        auto_approve_threshold: {type: number, minimum: 0.5, maximum: 0.99, default: 0.8}
+        reuse_similarity: {type: number, minimum: 0.8, maximum: 0.99, default: 0.93, description: Minimum similarity for reusing a library answer without generating a new one}
+        manual_minutes_per_question: {type: integer, minimum: 1, maximum: 240, default: 15}
+        review_minutes_per_question: {type: integer, minimum: 1, maximum: 240, default: 3}
+        routing:
+          type: object
+          description: Category to expertise tag; unmatched categories go to the least-loaded admin
+          additionalProperties: {$ref: '#/components/schemas/Expertise'}

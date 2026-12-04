@@ -1,0 +1,75 @@
+{
+  "Comment": "QuestionPilot: process one questionnaire (parse, answer every question in parallel, wait for human review, export)",
+  "StartAt": "Parse",
+  "States": {
+    "Parse": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${parse_arn}", "Payload.$": "$" },
+      "OutputPath": "$.Payload",
+      "Retry": [
+        { "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.AWSLambdaException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }
+      ],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }],
+      "Next": "AnswerAll"
+    },
+    "AnswerAll": {
+      "Type": "Map",
+      "ItemsPath": "$.rows",
+      "MaxConcurrency": 5,
+      "ItemSelector": { "questionnaire_id.$": "$.questionnaire_id", "row.$": "$$.Map.Item.Value" },
+      "ItemProcessor": {
+        "ProcessorConfig": { "Mode": "INLINE" },
+        "StartAt": "AnswerQuestion",
+        "States": {
+          "AnswerQuestion": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "${answer_arn}", "Payload.$": "$" },
+            "Retry": [
+              { "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.AWSLambdaException", "States.Timeout"], "IntervalSeconds": 3, "MaxAttempts": 3, "BackoffRate": 2 }
+            ],
+            "End": true
+          }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }],
+      "Next": "WaitForReview"
+    },
+    "WaitForReview": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "Parameters": {
+        "FunctionName": "${wait_arn}",
+        "Payload": { "questionnaire_id.$": "$.questionnaire_id", "token.$": "$$.Task.Token" }
+      },
+      "TimeoutSeconds": 1209600,
+      "ResultPath": null,
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }],
+      "Next": "Export"
+    },
+    "Export": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${export_arn}", "Payload.$": "$" },
+      "ResultPath": null,
+      "Retry": [
+        { "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }
+      ],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }],
+      "End": true
+    },
+    "MarkFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${fail_arn}",
+        "Payload": { "questionnaire_id.$": "$.questionnaire_id", "error.$": "$.error" }
+      },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+    "Failed": { "Type": "Fail", "Error": "QuestionnaireFailed", "Cause": "See the questionnaire error message" }
+  }
+}

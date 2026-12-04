@@ -1,0 +1,9 @@
+Northwind Analytics - Personnel Security Policy
+Version 1.4
+
+Hiring: Background checks are performed for all new employees before their start date, as far as local law allows.
+Confidentiality: All employees sign a confidentiality agreement (NDA) as part of their employment contract.
+Onboarding: Every new employee completes security awareness training within 30 days of joining.
+Code of conduct: All employees accept the code of conduct and the acceptable use policy when they join and every year.
+Offboarding: Access to all systems is removed within 24 hours after an employee leaves, and company devices are returned and wiped.
+Disciplinary process: Violations of security policies can lead to disciplinary action up to termination.

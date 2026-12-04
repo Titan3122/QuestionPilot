@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars and adjust. Every value has a default; none is required.
+region             = "us-east-1"
+name               = "questionpilot"
+alert_email        = ""      # set to receive alarms and budget alerts
+aurora_min_capacity = 0.5    # use 0 to let the database pause when idle (cheapest for a demo)

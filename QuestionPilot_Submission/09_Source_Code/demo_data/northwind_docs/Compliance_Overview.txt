@@ -1,0 +1,12 @@
+Northwind Analytics - Compliance Overview
+Updated: October 2026
+
+SOC 2 Type II: Northwind Analytics has a SOC 2 Type II report covering the security, availability and confidentiality criteria. The latest audit period is 1 January to 31 December 2025. The report is shared with customers under NDA.
+
+ISO/IEC 27001: The information security management system is certified to ISO/IEC 27001:2022. The certificate is valid until October 2027.
+
+GDPR: Northwind Analytics complies with the General Data Protection Regulation as a data processor.
+
+Payment card data: Northwind Analytics does not store, process or transmit payment card data on its own systems. Card payments are handled by Stripe, which is PCI DSS certified. Northwind Analytics therefore has no PCI DSS certification of its own.
+
+Health data: The platform is not designed for protected health information and Northwind Analytics does not sign HIPAA business associate agreements.
