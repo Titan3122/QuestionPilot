@@ -100,65 +100,21 @@ resource "aws_dynamodb_table" "settings" {
   }
 }
 
-# ---------- Aurora Serverless v2 PostgreSQL with pgvector, reached through the RDS Data API ----------
+# ---------- Aurora PostgreSQL with pgvector, reached through the RDS Data API ----------
+# The cluster is created by scripts/provision_db.py before Terraform runs, because AWS accounts on the Free plan can
+# only create Aurora clusters in "express configuration", which the Terraform AWS provider does not support yet.
+# Terraform looks the cluster and its application secret up by name.
 
-data "aws_vpc" "default" {
-  default = true
+data "aws_rds_cluster" "db" {
+  cluster_identifier = local.prefix
 }
 
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
-}
-
-resource "aws_db_subnet_group" "db" {
-  name       = "${local.prefix}-db"
-  subnet_ids = data.aws_subnets.default.ids
-}
-
-# No inbound rules: Lambda functions use the Data API over HTTPS and never connect to the database port.
-resource "aws_security_group" "db" {
-  name        = "${local.prefix}-db"
-  description = "QuestionPilot Aurora (no inbound access)"
-  vpc_id      = data.aws_vpc.default.id
-}
-
-resource "aws_rds_cluster" "db" {
-  cluster_identifier          = local.prefix
-  engine                      = "aurora-postgresql"
-  engine_version              = var.aurora_engine_version
-  database_name               = "questionpilot"
-  master_username             = "qpadmin"
-  manage_master_user_password = true # the password lives in Secrets Manager, never in Terraform state
-  enable_http_endpoint        = true # RDS Data API
-  storage_encrypted           = true
-  db_subnet_group_name        = aws_db_subnet_group.db.name
-  vpc_security_group_ids      = [aws_security_group.db.id]
-  backup_retention_period     = 7
-  skip_final_snapshot         = true
-  deletion_protection         = false
-
-  serverlessv2_scaling_configuration {
-    min_capacity             = var.aurora_min_capacity
-    max_capacity             = var.aurora_max_capacity
-    seconds_until_auto_pause = var.aurora_min_capacity == 0 ? var.aurora_auto_pause_seconds : null
-  }
-}
-
-resource "aws_rds_cluster_instance" "db" {
-  identifier         = "${local.prefix}-1"
-  cluster_identifier = aws_rds_cluster.db.id
-  instance_class     = "db.serverless"
-  engine             = aws_rds_cluster.db.engine
-  engine_version     = aws_rds_cluster.db.engine_version
+data "aws_secretsmanager_secret" "db" {
+  name = "${local.prefix}/db-app"
 }
 
 # Creates the tables once the database exists (the function is idempotent, so re-running is safe).
 resource "aws_lambda_invocation" "db_init" {
   function_name = aws_lambda_function.fn["db_init"].function_name
   input         = jsonencode({ schema = filemd5("${path.module}/../backend/sql/schema.sql") })
-
-  depends_on = [aws_rds_cluster_instance.db]
 }

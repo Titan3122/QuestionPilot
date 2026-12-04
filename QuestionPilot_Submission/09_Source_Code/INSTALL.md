@@ -25,19 +25,32 @@ Without this step documents cannot be indexed and answers cannot be written.
 
 ```bash
 cd 09_Source_Code
-cp infra/terraform.tfvars.example infra/terraform.tfvars   # optional: set alert_email, aurora_min_capacity
+cp infra/terraform.tfvars.example infra/terraform.tfvars   # optional: set alert_email
 scripts/deploy.sh you@example.com
 ```
 
 `deploy.sh` does the following and stops at the first error:
 
 1. Builds the Lambda package (`backend/build.sh`).
-2. Runs `terraform init` and `terraform apply` (creates all AWS resources; the database takes about 10 minutes).
-3. Builds the web app and uploads it to S3, then clears the CloudFront cache.
-4. Creates the first accounts and **prints their passwords once**. Copy them into the access page (folder 10).
-5. Prints the site address, for example `https://d1234abcd.cloudfront.net`.
+2. Creates the database with `scripts/provision_db.py` (an Aurora PostgreSQL cluster in *express configuration*, about 3 minutes). A script is used because AWS accounts on the **Free plan** can only create Aurora clusters this way and Terraform cannot yet. The script also creates the application user, enables the pgvector extension and the RDS Data API, and stores the password in Secrets Manager.
+3. Runs `terraform init` and `terraform apply` (creates all other AWS resources, about 5 minutes).
+4. Builds the web app and uploads it to S3, then clears the CloudFront cache.
+5. Creates the first accounts and **prints their passwords once**. Copy them into the access page (folder 10).
+6. Prints the site address, for example `https://d1234abcd.cloudfront.net`.
 
 Re-running `deploy.sh` is safe: Terraform applies only differences and existing accounts are skipped.
+
+### Using AWS CloudShell instead of your own computer
+
+CloudShell works well, with two points:
+
+1. Its home folder holds only 1 GB, and the Terraform AWS plugin alone needs about 700 MB. Always run this first in every new CloudShell session:
+   ```bash
+   export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin
+   ```
+2. Install Terraform into `~/bin` (no sudo): download the Linux amd64 zip from releases.hashicorp.com, unzip it and move `terraform` to `~/bin`.
+
+Upload the zip with **Actions, Upload file**, unzip it with `unzip QuestionPilot_Submission.zip -d qp`, and run `scripts/deploy.sh` from `qp/09_Source_Code`. The deployment keeps its state in `infra/terraform.tfstate` inside that folder, so do not delete the folder until you have run `scripts/destroy.sh`.
 
 ## 3. First sign-in and demo
 
@@ -88,12 +101,13 @@ npm run build                    # production build must succeed
 | Message or symptom | Cause and fix |
 |---|---|
 | `AccessDeniedException ... bedrock` in a Lambda log | Models not enabled; do the Bedrock step in section 1. |
-| `terraform apply` fails on `aws_rds_cluster` with an engine version error | Change `aurora_engine_version` in `terraform.tfvars` to a version offered in your region: `aws rds describe-db-engine-versions --engine aurora-postgresql --query "DBEngineVersions[].EngineVersion"`. |
+| `FreeTierRestrictionError` when creating the database | Already handled: the database is created in express configuration, which Free-plan accounts allow. If you see this from Terraform, the old Terraform-managed database resource is still in your configuration. |
 | `BucketAlreadyExists` | Change `name` in `terraform.tfvars`. |
-| First request is slow after a quiet period | Only when `aurora_min_capacity = 0`: the database was paused and needs about 15 seconds. |
+| First request is slow after a quiet period | The database scales to zero when idle and needs a few seconds to wake. |
 | Site shows the login page but sign-in fails with a configuration error | `config.json` is missing in the web bucket; run `terraform apply` again. |
+| `no space left on device` in CloudShell | Home folder is full. Run `rm -rf infra/.terraform backend/build`, then `export TF_DATA_DIR=/tmp/tfdata` and run `scripts/deploy.sh` again. |
 | `deploy.sh` says a tool is missing | Install it (section 1) and run it again. |
 
 ## 7. Cost while running
 
-Idle cost is mostly the database (about USD 45 per month at 0.5 capacity units) plus small fixed items. Set `aurora_min_capacity = 0` to let it pause when idle. See folder 06 for the full estimate.
+The database is created with minimum capacity 0, so it pauses when idle and costs almost nothing then; the estimate in folder 06 assumes it is always on (worst case). Run `scripts/destroy.sh` when you no longer need the system.

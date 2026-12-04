@@ -27,33 +27,10 @@ variable "llm_model_id" {
   default     = "us.anthropic.claude-haiku-5-5"
 }
 
-variable "aurora_engine_version" {
-  description = "Aurora PostgreSQL version (pgvector and scale-to-zero need 16.3 or newer)."
-  type        = string
-  default     = "16.6"
-}
-
-variable "aurora_min_capacity" {
-  description = "Minimum Aurora capacity units. 0 enables auto-pause (cheapest, first request after idle is slow); 0.5 keeps it always on."
-  type        = number
-  default     = 0.5
-
-  validation {
-    condition     = var.aurora_min_capacity == 0 || var.aurora_min_capacity >= 0.5
-    error_message = "aurora_min_capacity must be 0 or at least 0.5."
-  }
-}
-
 variable "aurora_max_capacity" {
-  description = "Maximum Aurora capacity units."
+  description = "Maximum Aurora capacity units (the database itself is created with scripts/provision_db.py --max)."
   type        = number
-  default     = 4
-}
-
-variable "aurora_auto_pause_seconds" {
-  description = "Idle time before pausing when aurora_min_capacity is 0."
-  type        = number
-  default     = 900
+  default     = 2
 }
 
 variable "alert_email" {
@@ -78,3 +55,4 @@ variable "lambda_package_dir" {
   type        = string
   default     = ""
 }
+

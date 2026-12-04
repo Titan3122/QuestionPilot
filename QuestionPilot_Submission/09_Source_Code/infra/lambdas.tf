@@ -57,7 +57,7 @@ locals {
     settings       = aws_dynamodb_table.settings.arn
   }
 
-  db_secret_arn = aws_rds_cluster.db.master_user_secret[0].secret_arn
+  db_secret_arn = data.aws_secretsmanager_secret.db.arn
 
   environment = {
     USERS_TABLE           = local.tables.users
@@ -67,7 +67,7 @@ locals {
     SETTINGS_TABLE        = local.tables.settings
     DOCS_BUCKET           = local.buckets.docs
     QUESTIONNAIRES_BUCKET = local.buckets.questionnaires
-    DB_CLUSTER_ARN        = aws_rds_cluster.db.arn
+    DB_CLUSTER_ARN        = data.aws_rds_cluster.db.arn
     DB_SECRET_ARN         = local.db_secret_arn
     DB_NAME               = "questionpilot"
     EMBED_MODEL_ID        = var.embed_model_id
@@ -93,7 +93,7 @@ locals {
         {
           Effect   = "Allow"
           Action   = ["rds-data:ExecuteStatement", "rds-data:BeginTransaction", "rds-data:CommitTransaction", "rds-data:RollbackTransaction"]
-          Resource = aws_rds_cluster.db.arn
+          Resource = data.aws_rds_cluster.db.arn
         },
         {
           Effect   = "Allow"

@@ -62,7 +62,7 @@ resource "aws_cloudwatch_metric_alarm" "database_capacity" {
   alarm_name          = "${local.prefix}-database-capacity-high"
   namespace           = "AWS/RDS"
   metric_name         = "ServerlessDatabaseCapacity"
-  dimensions          = { DBClusterIdentifier = aws_rds_cluster.db.cluster_identifier }
+  dimensions          = { DBClusterIdentifier = data.aws_rds_cluster.db.cluster_identifier }
   statistic           = "Average"
   period              = 900
   evaluation_periods  = 4

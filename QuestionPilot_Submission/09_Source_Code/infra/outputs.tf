@@ -37,7 +37,7 @@ output "state_machine_arn" {
 }
 
 output "database_cluster_arn" {
-  value = aws_rds_cluster.db.arn
+  value = data.aws_rds_cluster.db.arn
 }
 
 output "region" {
