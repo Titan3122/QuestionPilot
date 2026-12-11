@@ -1,7 +1,8 @@
-"""Amazon Bedrock calls: embeddings (Titan Text Embeddings v2) and answer generation (Claude via Converse)."""
+"""Amazon Bedrock calls: embeddings (Titan Text Embeddings v2) and answer generation (Amazon Nova Pro via Converse; any Converse model works)."""
 import json
 
 import boto3
+from botocore.config import Config
 
 from .config import env
 
@@ -11,7 +12,7 @@ _rt = None
 def runtime():
     global _rt
     if _rt is None:
-        _rt = boto3.client("bedrock-runtime")
+        _rt = boto3.client("bedrock-runtime", config=Config(retries={"max_attempts": 10, "mode": "adaptive"}))  # rides out per-minute quotas
     return _rt
 
 
@@ -23,7 +24,7 @@ def embed(text: str) -> list:
 
 
 def converse(system: str, user: str, max_tokens=700) -> str:
-    res = runtime().converse(modelId=env("LLM_MODEL_ID", "us.anthropic.claude-haiku-5-5"),
+    res = runtime().converse(modelId=env("LLM_MODEL_ID", "us.amazon.nova-pro-v1:0"),
                              system=[{"text": system}],
                              messages=[{"role": "user", "content": [{"text": user}]}],
                              inferenceConfig={"maxTokens": max_tokens, "temperature": 0})

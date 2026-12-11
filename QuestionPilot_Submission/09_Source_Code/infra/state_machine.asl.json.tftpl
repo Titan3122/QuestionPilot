@@ -16,7 +16,7 @@
     "AnswerAll": {
       "Type": "Map",
       "ItemsPath": "$.rows",
-      "MaxConcurrency": 5,
+      "MaxConcurrency": 3,
       "ItemSelector": { "questionnaire_id.$": "$.questionnaire_id", "row.$": "$$.Map.Item.Value" },
       "ItemProcessor": {
         "ProcessorConfig": { "Mode": "INLINE" },

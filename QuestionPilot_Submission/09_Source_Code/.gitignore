@@ -1,0 +1,29 @@
+# Terraform state holds the account id, resource ids and ARNs of a live deployment: never commit it
+infra/terraform.tfstate
+infra/terraform.tfstate.*
+infra/*.tfstate
+infra/*.tfstate.*
+infra/.terraform/
+*.tfvars
+*.tfplan
+crash.log
+
+# Build output and dependencies
+backend/build/
+frontend/dist/
+frontend/node_modules/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local secrets and environment files
+.env
+.env.*
+*.pem
+*.key
+frontend/public/config.json
+
+# Submission-only files that hold passwords or links (keep these out of a public repo)
+Access_Page.md
+*.zip

@@ -17,12 +17,12 @@ def test_chunk_text_short_and_empty():
 
 
 def test_confidence_formula_weights():
-    # perfect retrieval (0.75+), full support, 3 relevant chunks -> 1.0
-    assert rag.confidence([0.8, 0.7, 0.6], 1.0, True) == 1.0
+    # perfect retrieval (0.40+), full support, 3 relevant chunks -> 1.0
+    assert rag.confidence([0.5, 0.3, 0.2], 1.0, True) == 1.0
     # no retrieval signal, no support -> 0
     assert rag.confidence([], 0.0, True) == 0.0
-    # retrieval 0.525 -> 0.5 normalised, support 0.5, coverage 2/3: 0.45*0.5 + 0.45*0.5 + 0.1*(2/3)
-    assert rag.confidence([0.525, 0.45], 0.5, True) == round(0.45 * 0.5 + 0.45 * 0.5 + 0.1 * 2 / 3, 3)
+    # retrieval 0.25 -> 0.5 normalised, support 0.5, coverage 2/3: 0.45*0.5 + 0.45*0.5 + 0.1*(2/3)
+    assert rag.confidence([0.25, 0.2, 0.05], 0.5, True) == round(0.45 * 0.5 + 0.45 * 0.5 + 0.1 * 2 / 3, 3)
 
 
 def test_insufficient_evidence_caps_confidence():
@@ -57,3 +57,16 @@ def test_generate_computes_confidence_and_sources(monkeypatch):
     chunks = [{"chunk_id": 1, "doc_id": "d", "filename": "f.md", "version": 1, "text": "t" * 500, "score": 0.8}] * 3
     r = rag.generate("q", chunks)
     assert r["confidence"] == 1.0 and r["category"] == "privacy" and len(r["sources"]) == 3 and len(r["sources"][0]["snippet"]) == 240
+
+
+def test_insufficient_answer_with_no_support_is_blanked(monkeypatch):
+    monkeypatch.setattr(rag.bedrock, "converse", lambda s, u, **k: '{"answer": "We do not have information about that.", "sufficient": false, "support": 0.1, "category": "security"}')
+    chunks = [{"chunk_id": 1, "doc_id": "d", "filename": "f.txt", "version": 1, "text": "x", "score": 0.12}]
+    res = rag.generate("Do you use HSMs?", chunks)
+    assert res["answer"] == "" and res["confidence"] <= 0.30
+
+
+def test_partial_answer_keeps_draft(monkeypatch):
+    monkeypatch.setattr(rag.bedrock, "converse", lambda s, u, **k: '{"answer": "We keep backups for 35 days [1].", "sufficient": false, "support": 0.6, "category": "infrastructure"}')
+    chunks = [{"chunk_id": 1, "doc_id": "d", "filename": "f.txt", "version": 1, "text": "x", "score": 0.3}]
+    assert rag.generate("Where are backups stored?", chunks)["answer"].startswith("We keep backups")

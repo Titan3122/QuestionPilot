@@ -7,3 +7,14 @@ Thumbs.db
 node_modules/
 dist/
 .pytest_cache/
+
+# Never commit deployment state, secrets or packaged submissions
+*.tfstate
+*.tfstate.*
+.terraform/
+terraform.tfvars
+*.zip
+.env.*
+*.pem
+*.key
+build/

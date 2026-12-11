@@ -14,12 +14,9 @@ This guide installs QuestionPilot on an **empty AWS account**, from your own com
 
 The deployment region is **us-east-1** (the default). It must offer Amazon Bedrock.
 
-### Enable the Bedrock models (once per account, about 2 minutes)
+### Amazon Bedrock models
 
-1. Open the AWS console, region **us-east-1**, service **Amazon Bedrock**, **Model access**.
-2. Request access to **Titan Text Embeddings V2** (Amazon) and **Claude Haiku 5.5** (Anthropic). Access is usually granted at once.
-
-Without this step documents cannot be indexed and answers cannot be written.
+Current AWS accounts enable Bedrock models automatically, so there is nothing to switch on. The system uses `amazon.titan-embed-text-v2:0` for embeddings and `us.amazon.nova-pro-v1:0` (Amazon Nova Pro) to write answers. Any model that supports the Bedrock Converse API works: to use another one, run `terraform apply -var llm_model_id=<model id>` in `infra`. Some new or free-plan accounts cannot use third-party models such as Anthropic Claude ("not available for this account"), which is why the default is an Amazon model. To check a model before deploying: `aws bedrock-runtime converse --region us-east-1 --model-id us.amazon.nova-pro-v1:0 --messages '[{"role":"user","content":[{"text":"Say hi"}]}]'`.
 
 ## 2. Install
 
@@ -54,10 +51,10 @@ Upload the zip with **Actions, Upload file**, unzip it with `unzip QuestionPilot
 
 ## 3. First sign-in and demo
 
-1. Open the printed address and sign in as the admin. Choose a new password when asked.
-2. Create the demo documents: `python3 demo_data/generate_demo_data.py`. It writes `demo_data/northwind_docs/` (the company Northwind's policies) and `helios_questionnaire/` (a customer's 40-question questionnaire).
-3. In **Documents**, upload the files in `northwind_docs/` and wait until each shows READY.
-4. In **Questionnaires**, upload `helios_questionnaire/Helios_Vendor_Security_Questionnaire.xlsx` and start it with the proposed columns.
+1. Open the printed address and sign in as the admin with the printed password. The accounts created by `deploy.sh` already have permanent passwords, so the site does not ask for a new one. Accounts that an administrator creates later in the **Users** page get a temporary password and must choose their own at first sign-in.
+2. The demo files are already in this package, in `demo_data/` (unzip the package on the computer whose browser you use, because the web page uploads files from that computer): `northwind_docs/` holds the company Northwind's policies and `helios_questionnaire/` a customer's 40-question questionnaire. To regenerate them (optional) run `pip install python-docx openpyxl` and then `python3 generate_demo_data.py` from inside the `demo_data` folder.
+3. In **Documents**, upload the files in `northwind_docs/` and wait until each shows READY. Alternatively, from the deployment shell (e.g. CloudShell) run `python3 scripts/upload_demo_docs.py`, which uploads the same 6 files through the API and waits until they are READY (`--v2` uploads the updated policy for step 7). On a brand-new AWS account, Bedrock calls can be refused for the first hours with "Your account is currently being verified"; documents then show FAILED. Wait until AWS finishes the verification and upload them again.
+4. In **Questionnaires**, upload `helios_questionnaire/Helios_Vendor_Security_Questionnaire.xlsx` and start it with the proposed columns. Alternatively, `python3 scripts/run_demo_questionnaire.py` runs it from the shell as the admin and prints each answer next to the expected outcome.
 5. Expected result (see `helios_questionnaire/expected_outcomes.csv`): 24 clear questions are answered with sources, 7 partly covered questions get a lower confidence and a review task, and 9 questions that the documents do not cover (for example things Northwind never wrote down) are never invented: they arrive as review tasks with an empty draft.
 6. Sign in as the normal user, resolve the review tasks in **My tasks**, then download the answered workbook.
 7. Show outdated detection: upload `northwind_docs_v2/Information_Security_Policy.docx` (same file name, new content: logs kept 180 days instead of 90). The library answer for log retention becomes OUTDATED and a re-validate task appears.

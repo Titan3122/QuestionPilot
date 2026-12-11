@@ -1,4 +1,11 @@
-PASTE THE PUBLIC LINK OF THE AWS PRICING CALCULATOR ESTIMATE HERE
-(created by the team; see section 6 of QuestionPilot_Cost_Assumptions.docx)
+QuestionPilot - AWS Pricing Calculator estimate (Team G)
 
-Also save the exported PDF in this folder as: QuestionPilot_Pricing_Calculator.pdf
+Public link : https://calculator.aws/#/estimate?id=52c40afcfaded31376336dd97548c744682defde
+PDF export  : QuestionPilot_Pricing_Calculator.pdf (this folder)
+
+Region      : US East (N. Virginia)
+Monthly     : 38.26 USD
+12 months   : 459.12 USD
+
+The RDS Data API (about 0.3 M requests, about 0.11 USD per month) is not listed in the
+calculator; it is noted in the Aurora entry and included in QuestionPilot_Cost_Model.xlsx.

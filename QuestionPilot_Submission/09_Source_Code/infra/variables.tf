@@ -24,7 +24,7 @@ variable "embed_model_id" {
 variable "llm_model_id" {
   description = "Bedrock model or inference profile used to write answers."
   type        = string
-  default     = "us.anthropic.claude-haiku-5-5"
+  default     = "us.amazon.nova-pro-v1:0"
 }
 
 variable "aurora_max_capacity" {
