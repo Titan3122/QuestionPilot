@@ -40,7 +40,7 @@ def write_report(rep):
     if rep["proposals"]:
         lines += ["| Keep | Merge | Model says | Confidence | Similarity | Review task | Reason |", "|---|---|---|---|---|---|---|"]
         for p in rep["proposals"]:
-            lines.append(f"| {p['keep_question']} | {p['merge_question']} | {p['classification']} | {p['confidence']:.2f} | {p['similarity']:.2f} | "
+            lines.append(f"| {p['keep_question']} | {p['merge_question']} | {p['classification']} | {p['confidence']:.3f} | {p['similarity']:.3f} | "
                          f"{'yes' if p.get('review', True) else 'no'} | {p['reason']} |")
     else:
         lines.append("No near-duplicates found.")
