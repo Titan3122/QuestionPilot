@@ -45,9 +45,24 @@ CloudShell works well, with two points:
    ```bash
    export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin
    ```
-2. Install Terraform into `~/bin` (no sudo): download the Linux amd64 zip from releases.hashicorp.com, unzip it and move `terraform` to `~/bin`.
+2. Install Terraform into `~/bin` (no sudo needed). This downloads the newest release:
+   ```bash
+   TFV=$(curl -s https://checkpoint-api.hashicorp.com/v1/check/terraform | python3 -c "import sys,json; print(json.load(sys.stdin)['current_version'])")
+   mkdir -p ~/bin && curl -sLo /tmp/terraform.zip "https://releases.hashicorp.com/terraform/${TFV}/terraform_${TFV}_linux_amd64.zip" && unzip -o -q /tmp/terraform.zip terraform -d ~/bin && rm /tmp/terraform.zip && terraform version
+   ```
+   The same command **updates** Terraform later: it downloads the newest release and replaces `~/bin/terraform`. The deployment state stays compatible. `~/bin` is in the home folder, so Terraform survives CloudShell restarts.
 
-Upload the zip with **Actions, Upload file**, unzip it with `unzip QuestionPilot_Submission.zip -d qp`, and run `scripts/deploy.sh` from `qp/09_Source_Code`. The deployment keeps its state in `infra/terraform.tfstate` inside that folder, so do not delete the folder until you have run `scripts/destroy.sh`.
+Then get the code in one of two ways:
+
+- **From GitHub** (the usual way for a customer installing in their own account; the repository is public):
+  ```bash
+  git clone https://github.com/Titan3122/QuestionPilot.git ~/qp
+  cd ~/qp/QuestionPilot_Submission/09_Source_Code
+  scripts/deploy.sh admin@your-company.com
+  ```
+- **From the zip:** upload it with **Actions, Upload file**, unzip it with `unzip QuestionPilot_Submission.zip -d qp`, and run `scripts/deploy.sh` from `qp/09_Source_Code`.
+
+Either way, the deployment keeps its state in `09_Source_Code/infra/terraform.tfstate`, so do not delete the folder until you have run `scripts/destroy.sh`.
 
 ## 3. First sign-in and demo
 
@@ -63,7 +78,16 @@ Upload the zip with **Actions, Upload file**, unzip it with `unzip QuestionPilot
 
 ## 4. Update an existing installation
 
-To deploy a newer version of the code to a system that is already running, replace the source folder with the new one (keep `infra/terraform.tfstate`) and run, from `09_Source_Code`:
+To deploy a newer version of the code to a system that is already running, get the new code without losing `infra/terraform.tfstate` (it is not in Git):
+
+- installed from GitHub: `git pull` in the cloned folder;
+- installed from the zip: clone the repository to a temporary folder and copy the code over the old one, which keeps the state file:
+  ```bash
+  rm -rf /tmp/qpsrc && git clone --depth 1 https://github.com/Titan3122/QuestionPilot.git /tmp/qpsrc
+  cp -r /tmp/qpsrc/QuestionPilot_Submission/09_Source_Code/. ~/qp/09_Source_Code/
+  ```
+
+Then run, from `09_Source_Code`:
 
 ```bash
 scripts/update.sh                       # Lambda code, infrastructure and database schema changes, web app; data and accounts stay
