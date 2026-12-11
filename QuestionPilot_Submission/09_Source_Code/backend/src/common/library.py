@@ -1,5 +1,5 @@
 """Answer library operations: version history, applying changes, source anchors and duplicate detection
-(Implements F-48 to F-51).
+(Implements F-48, F-50, F-51, F-53).
 
 Every change to a library entry adds a row to library_answer_versions (old and new text, confidence, reason,
 model, who applied it), so any change, automatic or manual, can be inspected and reverted.
@@ -161,6 +161,25 @@ def dedup_confidence(result: dict, ok: bool, similarity: float) -> float:
     return round(0.75 * llm + 0.25 * min(1.0, max(0.0, similarity)), 3)
 
 
+def overlap_needs_review(r: dict, threshold: float) -> bool:
+    """Whether an 'overlapping' (or malformed) pair needs a person. Malformed model output always does. An overlapping pair
+    does only when the model is confident, at or above the auto-apply threshold: below it the two entries are usually only
+    related topics (log retention vs backup retention), so the pair counts as distinct and creates no task."""
+    if not r.get("ok", True):
+        return True
+    return r["classification"] == "overlapping" and r["confidence"] >= threshold
+
+
+def pair_blocks_save(r: dict, threshold: float) -> bool:
+    """Whether a classified pair stops a new entry from being saved directly (it goes to a DEDUP review task instead).
+    A confident duplicate never reaches this point: it is kept or merged before."""
+    if not r.get("ok", True) or r["classification"] == "overlapping":
+        return overlap_needs_review(r, threshold)
+    if r["classification"] == "distinct":
+        return r["confidence"] < threshold
+    return True  # a duplicate the model is not confident about
+
+
 def is_same_text(a, b) -> bool:
     return normalize(a).lower() == normalize(b).lower()
 
@@ -193,8 +212,9 @@ def create_entry(answer_id, question, answer, category, embedding, approved_by, 
 def save_with_dedup(question, answer, category, embedding, approved_by, sources, origin_questionnaire=None, settings=None, users=None) -> dict:
     """Save an approved answer unless it duplicates an existing entry.
     duplicate (confident): no new entry; the existing one takes the new wording if the model finds it better.
-    overlapping, or not confident: a DEDUP review task shows the new entry next to the candidates.
-    distinct (or no candidates): saved normally."""
+    overlapping (confident), malformed model output, or an uncertain duplicate or distinct result: a DEDUP review task
+    shows the new entry next to the candidates.
+    distinct, overlapping below the threshold (only related topics), or no candidates: saved normally."""
     settings = settings or store.get_settings()
     threshold = float(settings["library_auto_apply_threshold"])
     answer_embedding = embed_answer(answer)
@@ -214,7 +234,7 @@ def save_with_dedup(question, answer, category, embedding, approved_by, sources,
                              reason=f"Duplicate of a newly approved answer with better wording: {r['reason']}", model_id=r["model_id"])
                 return {"action": "merged", "answer_id": c["answer_id"], "confidence": r["confidence"]}
             return {"action": "kept_existing", "answer_id": c["answer_id"], "confidence": r["confidence"]}
-    if all(r["classification"] == "distinct" and r["confidence"] >= threshold for r in results):
+    if not any(pair_blocks_save(r, threshold) for r in results):
         return {"action": "created", "answer_id": create_entry(store.new_id(), question, answer, category, embedding, approved_by, sources,
                                                              origin_questionnaire, answer_embedding=answer_embedding)}
     assignee = store.pick_reviewer(category, settings, users)

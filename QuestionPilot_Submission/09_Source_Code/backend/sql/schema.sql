@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS library_sources (
 CREATE INDEX IF NOT EXISTS library_sources_answer ON library_sources (answer_id);
 CREATE INDEX IF NOT EXISTS library_sources_doc ON library_sources (doc_id, version);
 
--- ---------- Library automation (F-46 to F-52): content hashes, anchors, version history, re-check runs ----------
+-- ---------- Library automation (F-48 to F-54): content hashes, anchors, version history, re-check runs ----------
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS content_hash TEXT NOT NULL DEFAULT '';
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS section TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS chunks_doc_version_hash ON chunks (doc_id, version, content_hash);

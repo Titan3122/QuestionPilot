@@ -1,4 +1,4 @@
-"""Document ingestion: extract text, chunk by structure, embed, store, supersede old versions (Implements F-12, F-13, F-46).
+"""Document ingestion: extract text, chunk by structure, embed, store, supersede old versions (Implements F-12, F-13, F-53).
 
 Chunks follow the document's sections and carry a content hash. Chunks whose hash already exists in the
 previous version reuse its embedding, so unchanged text costs no model call.

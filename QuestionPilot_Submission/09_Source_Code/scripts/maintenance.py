@@ -8,7 +8,9 @@
                                                      structured re-check; confident results are applied and their tasks closed
   python3 scripts/maintenance.py dedupe              find near-duplicate library entries and propose merges (dry run:
                                                      writes dedupe_report.md and dedupe_report.json, changes nothing)
-  python3 scripts/maintenance.py dedupe --apply      same, and creates a DEDUP review task for every proposal
+  python3 scripts/maintenance.py dedupe --apply      same, and creates a DEDUP review task for every proposal marked
+                                                     "Review task: yes" (duplicates, and overlapping pairs at or above
+                                                     the library auto-apply threshold)
   python3 scripts/maintenance.py embed-answers       one-time: embed the answer text of entries saved before the duplicate
                                                      check compared answers (also part of backfill)
 """
@@ -36,9 +38,10 @@ def write_report(rep):
              f"Similarity cutoff: {rep['cutoff']} | similar pairs: {rep['similar_pairs']} | clusters: {len(rep['clusters'])} | "
              f"proposals: {len(rep['proposals'])} | review tasks created: {rep['tasks_created']}", ""]
     if rep["proposals"]:
-        lines += ["| Keep | Merge | Model says | Confidence | Similarity | Reason |", "|---|---|---|---|---|---|"]
+        lines += ["| Keep | Merge | Model says | Confidence | Similarity | Review task | Reason |", "|---|---|---|---|---|---|---|"]
         for p in rep["proposals"]:
-            lines.append(f"| {p['keep_question']} | {p['merge_question']} | {p['classification']} | {p['confidence']:.2f} | {p['similarity']:.2f} | {p['reason']} |")
+            lines.append(f"| {p['keep_question']} | {p['merge_question']} | {p['classification']} | {p['confidence']:.2f} | {p['similarity']:.2f} | "
+                         f"{'yes' if p.get('review', True) else 'no'} | {p['reason']} |")
     else:
         lines.append("No near-duplicates found.")
     open("dedupe_report.md", "w", encoding="utf-8").write("\n".join(lines) + "\n")

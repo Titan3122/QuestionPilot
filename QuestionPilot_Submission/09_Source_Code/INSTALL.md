@@ -59,7 +59,7 @@ Upload the zip with **Actions, Upload file**, unzip it with `unzip QuestionPilot
 6. Sign in as the normal user, resolve the review tasks in **My tasks**, then download the answered workbook.
 7. Show the library re-check: upload `northwind_docs_v2/Information_Security_Policy.docx` (same file name, new content: logs kept 180 days instead of 90), or run `python3 scripts/upload_demo_docs.py --v2`. Only answers anchored to the changed sections are re-checked. A confident update (the log-retention answer) is applied automatically and appears in the answer's **History** in the Library; a less certain one arrives as a re-validate task with the AI's proposal, confidence and reason. The document's page lists the run: sections changed, answers re-checked, applied automatically, sent to review, tokens.
 8. Show the section diff: run `python3 scripts/upload_demo_docs.py --v3` (or upload `northwind_docs_v3/Information_Security_Policy.docx`). In this version one section changes (vulnerability scans every day instead of every week), one section is removed (vendor management) and one changes only in spacing. Only the answers on the vulnerability section are sent to the model; the spacing change counts as unchanged.
-9. Show duplicate detection: run `python3 scripts/run_demo_questionnaire.py --orion` (or upload `orion_questionnaire/Orion_Supplier_Security_Review.xlsx`). Four of its six questions reword questions already in the library; they are reused or merged instead of adding new library entries, and uncertain cases appear as **Possible duplicate** tasks. `python3 scripts/maintenance.py dedupe` then checks the whole library for near-duplicates and writes `dedupe_report.md` without changing anything (`--apply` turns the proposals into review tasks).
+9. Show duplicate detection: run `python3 scripts/run_demo_questionnaire.py --orion` (or upload `orion_questionnaire/Orion_Supplier_Security_Review.xlsx`). Four of its six questions reword questions already in the library (see `orion_questionnaire/expected_outcomes.csv`): the log-retention and subprocessor questions are recognised as duplicates and add no new entry (the subprocessor question is found through its answer, because the two questions share almost no words), and the encryption and MFA questions overlap with saved answers and appear as **Possible duplicate** tasks. `python3 scripts/maintenance.py dedupe` then checks the whole library for near-duplicates and writes `dedupe_report.md` without changing anything (`--apply` turns the proposals marked "Review task: yes" into review tasks).
 
 ## 4. Update an existing installation
 
@@ -70,9 +70,19 @@ scripts/update.sh                       # Lambda code, infrastructure and databa
 python3 scripts/maintenance.py backfill # once, when upgrading from a version without the library re-check (section anchors)
 ```
 
-In CloudShell, run `export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin` first, as for the installation.
+In CloudShell, run `export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin` first, as for the installation. If CloudShell restarted since the last run, `/tmp` is empty; `update.sh` runs `terraform init` itself, so nothing else is needed.
 
-Library automation settings (admin, **Settings** page): *Library auto-apply threshold* (default 0.80, 0 to 1) decides which re-check and duplicate decisions are applied without a person; retiring an answer always needs a person. Each document can override it on the **Documents** page. *Duplicate check similarity* (default 0.80) and *Full re-check above changed share* (default 0.50) tune the duplicate search and the fallback to a full re-check.
+Maintenance jobs (`scripts/maintenance.py`, run from `09_Source_Code` in the deployment shell; each calls the `questionpilot-maintenance` Lambda and is safe to run again):
+
+| Job | What it does |
+|---|---|
+| `backfill` | Once after upgrading: re-chunks the current document versions by section with content hashes, links every library entry to its source sections (anchors), starts the version history and runs `embed-answers`. `--force` re-chunks documents that already have hashes. |
+| `embed-answers` | Stores the answer embedding of entries saved before the duplicate check compared answers. Part of `backfill`; run it alone if only that step is missing. |
+| `recheck-outdated` | Re-checks entries flagged OUTDATED by the old full-document logic with the structured re-check: confident results are applied and their tasks closed, the rest keep their task with the AI proposal. `--redo` also re-checks tasks that already have a proposal. |
+| `dedupe` | Dry run: looks for near-duplicate library entries and writes `dedupe_report.md` and `dedupe_report.json`. Changes nothing. |
+| `dedupe --apply` | Same, and creates a **Possible duplicate** task for every duplicate and every overlapping pair at or above the library auto-apply threshold. |
+
+Library automation settings (admin, **Settings** page): *Library auto-apply threshold* (default 0.80, 0 to 1) decides which re-check and duplicate decisions are applied without a person, and which overlapping answers get a review task (below it they are saved as separate entries); retiring an answer always needs a person. Each document can override it for re-checks on the **Documents** page. *Duplicate check similarity* (default 0.40, 0.30 to 0.99) is the cutoff of the cheap vector search before the AI compares two entries; reworded questions often score only 0.4 to 0.7, so keep it low. *Full re-check above changed share* (default 0.50) is the share of changed sections above which every answer citing the document is re-checked.
 
 ## 5. Remove everything
 
@@ -89,7 +99,7 @@ This deletes all resources and data. Check the AWS Billing console the next day 
 ```bash
 cd backend
 pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest                 # 169 tests, about 30 seconds
+python -m pytest                 # 181 tests, about a minute
 
 cd ../frontend
 npm install && npm test          # client validation
@@ -120,6 +130,8 @@ npm run build                    # production build must succeed
 | `no space left on device` in CloudShell | Home folder is full. Run `rm -rf infra/.terraform backend/build`, then `export TF_DATA_DIR=/tmp/tfdata` and run `scripts/deploy.sh` again. |
 | `deploy.sh` says a tool is missing | Install it (section 1) and run it again. |
 | Every document change re-checks all answers (mode FULL on the Documents page) | The old version has no section hashes (installed before the re-check feature): run `python3 scripts/maintenance.py backfill` once. FULL is also used on purpose when more than half the sections changed. |
+| `backfill`, `embed-answers` or a bulk upload of documents is slow, with `ThrottlingException` retries in the logs | Titan Embeddings allows about 60 requests per minute on new accounts. The jobs retry with back-off and finish; a few hundred sections take several minutes. Ask AWS Support for a higher quota if this happens often. |
+| `terraform` says the backend or the providers are not initialised, after CloudShell restarted | CloudShell clears `/tmp` on restart. Run `export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin` and `terraform init` in `infra` (`update.sh` and `deploy.sh` do the init for you). |
 | A re-check result was applied automatically but is wrong | Open the answer in the **Library**, then **History**, and choose **Revert to this** on the earlier version. Raise the threshold for that document if it should always be reviewed. |
 
 ## 8. Cost while running

@@ -1,8 +1,8 @@
-"""Review, re-validation and duplicate tasks (Implements F-19 to F-21, F-35 to F-38, F-50)."""
+"""Review, re-validation and duplicate tasks (Implements F-19 to F-21, F-35 to F-38, F-51)."""
 from boto3.dynamodb.conditions import Attr, Key
 
 from common import bedrock, config, db, library, present, rag, store, workflow
-from common.errors import ApiError, bad_request, conflict, forbidden, not_found
+from common.errors import bad_request, conflict, forbidden, not_found
 from common.http import Router
 from common.validation import validate
 
@@ -70,7 +70,7 @@ def _resolve_review(req, task, d):
     store.table(config.T_QUESTIONNAIRES).update_item(Key={"questionnaire_id": qid}, UpdateExpression="ADD reviewed :one",
                                                      ExpressionAttributeValues={":one": 1})
     emb = bedrock.embed(task["question"])
-    try:  # F-36, F-37, F-50: approved answers feed the library after the duplicate check
+    try:  # F-36, F-37, F-51: approved answers feed the library after the duplicate check
         library.save_with_dedup(task["question"], answer, task.get("category", "general"), emb, req.name, task.get("sources", []), qid)
     except Exception:  # the review itself must not fail because of the library; save without the check
         rag.add_library_answer(store.new_id(), task["question"], answer, task.get("category", "general"), emb, req.name, task.get("sources", []), qid)
@@ -108,7 +108,7 @@ def _resolve_revalidate(req, task, d):
 
 
 def _resolve_dedup(req, task, d):
-    """F-50: a new entry (or a batch-proposed member) that may duplicate existing entries."""
+    """F-51: a new entry (or a batch-proposed member) that may duplicate existing entries."""
     action, member = d["action"], task.get("member_answer_id")
     cands = {c["answer_id"]: c for c in task.get("candidates", [])}
     if action == "KEEP_BOTH":

@@ -1,4 +1,4 @@
-"""Answer library: browse, semantic search, detail, edit, history, revert, retire (Implements F-39, F-40, F-41, F-49)."""
+"""Answer library: browse, semantic search, detail, edit, history, revert, retire (Implements F-39, F-40, F-41, F-50)."""
 from common import bedrock, db, library, rag
 from common.errors import bad_request, not_found
 from common.http import Router

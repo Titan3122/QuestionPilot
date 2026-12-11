@@ -1,4 +1,4 @@
-"""Maintenance jobs, invoked from scripts/ (Implements F-46, F-47, F-51).
+"""Maintenance jobs, invoked from scripts/ (Implements F-48, F-52, F-53).
 
 {"action": "backfill"}            one-time: re-chunk current document versions by structure (with content hashes),
                                   map every library entry to its best-matching chunks (anchors) and start its history.
@@ -7,7 +7,8 @@
                                   the others keep their task, now with the proposal, confidence and reason.
 {"action": "dedupe", "dry_run": true}
                                   cluster near-duplicate library entries and propose merges. Dry run (default) only
-                                  reports; with dry_run false each proposal becomes a DEDUP review task.
+                                  reports; with dry_run false each duplicate, each overlapping pair at or above the
+                                  auto-apply threshold and each malformed result becomes a DEDUP review task.
 """
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -207,6 +208,7 @@ def dedupe(dry_run=True) -> dict:
     so a low cutoff cannot chain unrelated entries together."""
     settings = store.get_settings()
     cutoff = float(settings["dedup_similarity"])
+    threshold = float(settings["library_auto_apply_threshold"])
     pairs = [(r["x"], r["y"], float(r["s"])) for r in db.query(
         "SELECT x, y, s FROM (SELECT a.answer_id AS x, b.answer_id AS y, GREATEST(1 - (a.embedding <=> b.embedding), "
         "COALESCE(1 - (a.answer_embedding <=> b.answer_embedding), 0)) AS s FROM library_answers a "
@@ -230,12 +232,14 @@ def dedupe(dry_run=True) -> dict:
         rep, m = (a, b) if (int(a.get("use_count") or 0), b.get("approved_at") or "") >= (int(b.get("use_count") or 0), a.get("approved_at") or "") else (b, a)
         r = library.classify_pair(m["question_text"], m["answer_text"], {**rep, "similarity": round(s, 3)})
         report["pairs_checked"] += 1
+        # duplicates always get a task; overlapping pairs only when confident (below the threshold they are related topics)
+        review = r["classification"] == "duplicate" or library.overlap_needs_review(r, threshold)
         report["proposals"].append({"keep": rep["answer_id"], "keep_question": rep["question_text"], "merge": m["answer_id"],
                                     "merge_question": m["question_text"], "classification": r["classification"], "confidence": r["confidence"],
-                                    "better": r["better"], "reason": r["reason"], "similarity": round(s, 3)})
+                                    "better": r["better"], "reason": r["reason"], "similarity": round(s, 3), "review": review})
         if r["classification"] == "duplicate":
             dup_pairs.append((rep["answer_id"], m["answer_id"], s))
-        if not dry_run and r["classification"] in ("duplicate", "overlapping"):
+        if not dry_run and review:
             assignee = store.pick_reviewer(m.get("category", "general"), settings, users)
             store.create_task(type="DEDUP", title=m["question_text"], category=m.get("category", "general"), assignee=assignee, extra={
                 "question": m["question_text"], "draft_answer": m["answer_text"], "member_answer_id": m["answer_id"], "sources": [],

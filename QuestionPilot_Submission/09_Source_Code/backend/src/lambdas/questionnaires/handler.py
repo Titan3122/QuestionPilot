@@ -9,7 +9,7 @@ from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 
 from common import config, present, store, workbook
-from common.errors import ApiError, bad_request, conflict, not_found
+from common.errors import bad_request, conflict, not_found
 from common.http import Router
 from common.validation import validate
 

@@ -1,4 +1,4 @@
-"""Re-checking a library entry against changed source text (Implements F-47, F-48).
+"""Re-checking a library entry against changed source text (Implements F-48, F-53).
 
 The model compares the OLD and NEW source passages with the saved answer and returns a structured decision
 (keep | update | obsolete) through Converse tool use. `recheck_confidence` turns that into the confidence

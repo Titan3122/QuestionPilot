@@ -1,4 +1,4 @@
-"""Re-check library answers when a source document changes (Implements F-17, F-18, F-47, F-48, F-52).
+"""Re-check library answers when a source document changes (Implements F-17, F-18, F-48, F-53, F-54).
 
 Event: {"doc_id": str, "new_version": int | null, "previous_version": int | null, "reason": str}.
 new_version null means the document was removed.

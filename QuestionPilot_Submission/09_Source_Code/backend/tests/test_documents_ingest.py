@@ -126,7 +126,7 @@ def test_new_version_supersedes_old_and_triggers_outdated_detection(ingest_env, 
 
 
 def test_unchanged_chunks_reuse_the_previous_embedding(ingest_env, fakedb, monkeypatch):
-    """F-46: a section whose normalised text did not change copies its embedding; only changed sections are embedded."""
+    """F-53: a section whose normalised text did not change copies its embedding; only changed sections are embedded."""
     from common import sections
     v1 = "# Policy\n\n## Encryption\n\nAll data is encrypted with AES-256 at rest and TLS in transit, always.\n\n## Logs\n\nLogs are kept for 90 days in a central store."
     v2 = v1.replace("90 days", "180 days").replace("AES-256 at rest", "**AES-256** at rest")  # one real change, one formatting-only change

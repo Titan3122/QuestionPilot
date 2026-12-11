@@ -10,7 +10,7 @@ const CHANGE_LABEL = {
   REVERT: 'Reverted', MERGE: 'Merged duplicate', MERGED_INTO: 'Merged into another entry', RETIRE: 'Retired',
 };
 
-// Version history of one entry with revert (F-49).
+// Version history of one entry with revert (F-50).
 function History({ answer, onChanged }) {
   const v = useLoad(() => api.libraryVersions(answer.answer_id), [answer.answer_id]);
   const [error, setError] = useState('');

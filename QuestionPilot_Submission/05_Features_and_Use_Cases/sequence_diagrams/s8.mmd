@@ -1,0 +1,33 @@
+sequenceDiagram
+  autonumber
+  actor Ad as Admin
+  participant S as S3 documents
+  participant I as ingest_document
+  participant R as Aurora
+  participant F as flag_outdated
+  participant B as Bedrock
+  participant T as DynamoDB tasks
+  actor Rv as Reviewer
+  Ad->>S: upload policy, same name
+  S->>I: Object Created
+  I->>R: chunks by section + hash
+  I->>F: invoke async (old, new version)
+  F->>R: claim run (doc_id, version)
+  F->>R: align chunks: unchanged, modified, deleted, added
+  alt too many changes, or no hashes
+    F->>R: FULL: every citing answer
+  else
+    F->>R: DIFF: unchanged anchors just move
+  end
+  loop answer on a modified or deleted chunk
+    F->>B: re-check old vs new text
+    B-->>F: keep / update / obsolete + confidence
+    alt keep or update, at or above threshold
+      F->>R: apply, AUTO_UPDATE version
+    else obsolete, or below threshold
+      F->>R: status OUTDATED
+      F->>T: REVALIDATE task + AI proposal
+    end
+  end
+  F->>R: finish run, CloudWatch metrics
+  Rv->>T: open task, act on the AI proposal

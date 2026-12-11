@@ -1,4 +1,4 @@
-"""Structural chunking, content hashes and version diffs for knowledge documents (Implements F-46, F-47).
+"""Structural chunking, content hashes and version diffs for knowledge documents (Implements F-53).
 
 Documents are split along their own structure (headings, then paragraphs) instead of fixed character windows,
 so an edit in one section changes only that section's chunk. Every chunk carries a hash of its normalised text:

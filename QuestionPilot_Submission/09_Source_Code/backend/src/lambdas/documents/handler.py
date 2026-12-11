@@ -1,11 +1,11 @@
-"""Knowledge-base documents (Implements F-11, F-13, F-14, F-15, F-16, F-48, F-52)."""
+"""Knowledge-base documents (Implements F-11, F-13, F-14, F-15, F-16, F-49, F-54)."""
 import json
 import re
 
 import boto3
 from botocore.config import Config
 
-from common import config, db, store
+from common import config, db
 from common.errors import bad_request, not_found
 from common.http import Router
 from common.validation import CATEGORIES, validate
@@ -104,7 +104,7 @@ def _detail(doc_id: str):
 
 @router.route("PATCH", "/api/documents/{doc_id}")
 def update_document(req):
-    """F-48: per-document override of the library auto-apply threshold (null = use the global setting)."""
+    """F-49: per-document override of the library auto-apply threshold (null = use the global setting)."""
     req.require_admin()
     d = validate(req.json(), PATCH_SPEC)
     if not db.execute("UPDATE documents SET auto_apply_threshold = :t, updated_at = now() WHERE doc_id = :d AND status <> 'REMOVED'",

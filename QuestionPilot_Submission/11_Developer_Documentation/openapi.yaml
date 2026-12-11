@@ -117,7 +117,7 @@ paths:
     patch:
       tags: [Documents]
       operationId: updateDocument
-      summary: Set or clear the document's own auto-apply threshold for library re-checks (admin only, F-48)
+      summary: Set or clear the document's own auto-apply threshold for library re-checks (admin only, F-49)
       parameters: [{$ref: '#/components/parameters/DocId'}]
       requestBody:
         required: true
@@ -313,7 +313,7 @@ paths:
     put:
       tags: [Library]
       operationId: editLibraryAnswer
-      summary: Edit a library answer (versioned, can be reverted; F-49)
+      summary: Edit a library answer (versioned, can be reverted; F-50)
       parameters: [{$ref: '#/components/parameters/AnswerId'}]
       requestBody:
         required: true
@@ -336,7 +336,7 @@ paths:
     get:
       tags: [Library]
       operationId: listLibraryAnswerVersions
-      summary: Version history of a library answer, newest first (F-49)
+      summary: Version history of a library answer, newest first (F-50)
       parameters: [{$ref: '#/components/parameters/AnswerId'}]
       responses:
         '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/LibraryVersion'}}}}}}}
@@ -346,7 +346,7 @@ paths:
     post:
       tags: [Library]
       operationId: revertLibraryAnswer
-      summary: Restore the text of an earlier version (recorded as a new REVERT version; F-49)
+      summary: Restore the text of an earlier version (recorded as a new REVERT version; F-50)
       parameters: [{$ref: '#/components/parameters/AnswerId'}]
       requestBody:
         required: true
@@ -620,7 +620,7 @@ components:
             candidates:
               type: array
               description: DEDUP only; existing entries that may duplicate the new one
-              items: {type: object, properties: {answer_id: {type: string}, question_text: {type: string}, answer_text: {type: string}, similarity: {type: number}, classification: {type: string, enum: [duplicate, overlapping, distinct]}, better: {type: string, enum: [new, existing, same]}, confidence: {type: number}, reason: {type: string}}}
+              items: {type: object, properties: {answer_id: {type: string}, question_text: {type: string}, answer_text: {type: string}, similarity: {type: number, description: The higher of question_similarity and answer_similarity}, question_similarity: {type: number, nullable: true, description: Cosine similarity of the two questions}, answer_similarity: {type: number, nullable: true, description: Cosine similarity of the two answers; null when the existing entry has no answer embedding}, classification: {type: string, enum: [duplicate, overlapping, distinct]}, better: {type: string, enum: [new, existing, same]}, confidence: {type: number}, reason: {type: string}}}
             member_answer_id: {type: string, nullable: true, description: DEDUP from the batch job; the existing entry proposed for merging}
     TaskResolve:
       type: object
@@ -685,8 +685,8 @@ components:
         reuse_similarity: {type: number, minimum: 0.8, maximum: 0.99, default: 0.93, description: Minimum similarity for reusing a library answer without generating a new one}
         manual_minutes_per_question: {type: integer, minimum: 1, maximum: 240, default: 15}
         review_minutes_per_question: {type: integer, minimum: 1, maximum: 240, default: 3}
-        library_auto_apply_threshold: {type: number, minimum: 0, maximum: 1, default: 0.8, description: Library re-check and duplicate decisions at or above this confidence are applied automatically; can be overridden per document}
-        dedup_similarity: {type: number, minimum: 0.3, maximum: 0.99, default: 0.4, description: Question similarity above which an existing entry is checked as a possible duplicate}
+        library_auto_apply_threshold: {type: number, minimum: 0, maximum: 1, default: 0.8, description: Library re-check and duplicate decisions at or above this confidence are applied automatically; an overlapping pair creates a DEDUP review task only at or above it. Can be overridden per document for re-checks}
+        dedup_similarity: {type: number, minimum: 0.3, maximum: 0.99, default: 0.4, description: Similarity (the higher of question and answer similarity) above which an existing entry is checked as a possible duplicate}
         full_recheck_ratio: {type: number, minimum: 0.05, maximum: 1, default: 0.5, description: Share of changed chunks above which a document change re-checks every answer that cites it}
         routing:
           type: object

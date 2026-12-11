@@ -50,7 +50,7 @@ def process(qid: str, row: int, settings=None):
     set_expr = "SET answer = :a, category = :c, confidence = :cf, confidence_level = :l, #st = :s, origin = :o, sources = :src"
     if status == "AUTO_APPROVED":
         if result["origin"] == "DOCUMENTS" and emb is not None:  # new approved knowledge goes to the library
-            try:  # F-50: duplicate check before the library grows
+            try:  # F-51: duplicate check before the library grows
                 library.save_with_dedup(text, result["answer"], result["category"], emb, "system", result["sources"], qid, settings)
             except Exception as e:
                 log.error("Duplicate check failed for %s/%s: %s", qid, row, type(e).__name__)

@@ -1,5 +1,5 @@
-"""Library automation: structural diffs (F-46, F-47), auto-apply with version history (F-48, F-49),
-duplicate detection (F-50, F-51) and re-check metrics (F-52)."""
+"""Library automation: auto-apply with per-document thresholds and version history (F-48 to F-50),
+duplicate detection (F-51, F-52), structural diffs (F-53) and re-check metrics (F-54)."""
 import pytest
 
 from common import bedrock, library, rag, recheck, sections, store
@@ -287,6 +287,36 @@ def test_distinct_candidates_are_saved_and_exact_repeats_are_skipped(aws, users,
     assert out == {"action": "kept_existing", "answer_id": "pw"} and not fakedb.executed("INSERT")
 
 
+@pytest.mark.parametrize("r, blocks", [
+    ({"classification": "overlapping", "confidence": 0.79, "ok": True}, False),   # related topic: saved as distinct
+    ({"classification": "overlapping", "confidence": 0.80, "ok": True}, True),    # threshold is inclusive
+    ({"classification": "overlapping", "confidence": 0.0, "ok": False}, True),    # malformed output always goes to review
+    ({"classification": "distinct", "confidence": 0.90, "ok": True}, False),
+    ({"classification": "distinct", "confidence": 0.50, "ok": True}, True),       # uncertain distinct: unchanged, review
+    ({"classification": "duplicate", "confidence": 0.50, "ok": True}, True)])     # uncertain duplicate: unchanged, review
+def test_only_confident_overlaps_and_malformed_output_block_saving(r, blocks):
+    assert library.pair_blocks_save(r, 0.8) is blocks
+
+
+def test_overlapping_below_the_threshold_is_saved_without_a_task(aws, users, fake_bedrock, fakedb):
+    dedup_db(fakedb, [{"answer_id": "logs", "question_text": "How long do you keep logs?", "answer_text": "One year.", "similarity": "0.82"}])
+    fake_bedrock.tool_override = {"classification": "overlapping", "better": "same", "confidence": 0.7, "reason": "Related retention topics."}
+    out = library.save_with_dedup("How long do you keep backups?", "35 days.", "security", [0.1], "Sam", [], "q1", SETTINGS)
+    assert out["action"] == "created" and fakedb.executed("INSERT INTO library_answers")   # 0.75*0.7 + 0.25*0.82 = 0.73 < 0.8
+    assert not store.table(lambda: "qp-tasks").scan()["Items"]
+
+
+def test_overlapping_at_the_threshold_and_malformed_output_still_create_tasks(aws, users, fake_bedrock, fakedb):
+    dedup_db(fakedb, [{"answer_id": "old", "question_text": "Is data encrypted at rest?", "answer_text": "Yes.", "similarity": "0.80"}])
+    fake_bedrock.tool_override = {"classification": "overlapping", "better": "new", "confidence": 0.8, "reason": "Partly the same."}
+    assert library.save_with_dedup("Do you encrypt backups?", "Yes.", "security", [0.1], "Sam", [], None, SETTINGS)["action"] == "review"
+    fake_bedrock.tool_override = "malformed"
+    out = library.save_with_dedup("Do you encrypt laptops?", "Yes, BitLocker.", "security", [0.1], "Sam", [], None, SETTINGS)
+    t = store.table(lambda: "qp-tasks").get_item(Key={"task_id": out["task_id"]})["Item"]
+    assert out["action"] == "review" and t["candidates"][0]["confidence"] == 0 and len(store.table(lambda: "qp-tasks").scan()["Items"]) == 2
+    assert not fakedb.executed("INSERT INTO library_answers")
+
+
 def test_dedup_confidence_is_isolated_and_bounded():
     assert library.dedup_confidence({"confidence": 2}, True, 0.9) == round(0.75 + 0.25 * 0.9, 3)
     assert library.dedup_confidence({"confidence": "x"}, True, 0.9) == 0.0
@@ -417,6 +447,25 @@ def test_batch_dedupe_dry_run_reports_and_real_run_creates_tasks(aws, users, fak
     assert rep["tasks_created"] == 1 and t[0]["type"] == "DEDUP" and t[0]["member_answer_id"] == "e2"
     with pytest.raises(ValueError):
         maint.handler({"action": "nope"})
+
+
+def test_batch_dedupe_creates_tasks_only_for_confident_overlaps_and_malformed_output(aws, users, fake_bedrock, fakedb, monkeypatch):
+    monkeypatch.setattr(store, "get_settings", lambda: {**SETTINGS, "dedup_similarity": 0.4})
+    fakedb.on(r"JOIN library_answers b ON a.answer_id < b.answer_id", [{"x": "logs", "y": "backup", "s": "0.6"}])
+    rows = {"logs": {"answer_id": "logs", "question_text": "How long do you keep logs?", "answer_text": "One year.", "category": "security", "use_count": 3},
+            "backup": {"answer_id": "backup", "question_text": "How long do you keep backups?", "answer_text": "35 days.", "category": "security", "use_count": 1}}
+    fakedb.on(r"FROM library_answers WHERE answer_id = :a", lambda sql, p: [rows[p["a"]]])
+    tasks = lambda: store.table(lambda: "qp-tasks").scan()["Items"]
+    fake_bedrock.tool_override = {"classification": "overlapping", "better": "same", "confidence": 0.7, "reason": "Related topics."}
+    rep = maint.handler({"action": "dedupe"})   # dry run marks what --apply would do
+    assert rep["proposals"][0]["review"] is False and rep["tasks_created"] == 0
+    rep = maint.handler({"action": "dedupe", "dry_run": False})
+    assert rep["tasks_created"] == 0 and not tasks()   # 0.75*0.7 + 0.25*0.6 = 0.675 < 0.8
+    fake_bedrock.tool_override = {"classification": "overlapping", "better": "same", "confidence": 0.95, "reason": "Mostly the same."}
+    assert maint.handler({"action": "dedupe", "dry_run": False})["tasks_created"] == 1   # 0.8625 >= 0.8
+    fake_bedrock.tool_override = "malformed"
+    rep = maint.handler({"action": "dedupe", "dry_run": False})
+    assert rep["proposals"][0]["review"] is True and rep["tasks_created"] == 1 and len(tasks()) == 2
 
 
 # ---------------- Converse tool use ----------------
