@@ -45,9 +45,9 @@ CloudShell works well, with two points:
    ```bash
    export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin
    ```
-2. Install Terraform into `~/bin` (no sudo needed). This downloads the newest release:
+2. Install Terraform into `~/bin` (no sudo needed). This downloads the newest release (1.17.3 if the version lookup fails). Run it in CloudShell, not in Windows PowerShell:
    ```bash
-   TFV=$(curl -s https://checkpoint-api.hashicorp.com/v1/check/terraform | python3 -c "import sys,json; print(json.load(sys.stdin)['current_version'])")
+   TFV=$(curl -fsSL https://api.releases.hashicorp.com/v1/releases/terraform/latest | grep -o '"version": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/'); TFV=${TFV:-1.17.3}; echo "Terraform $TFV"
    mkdir -p ~/bin && curl -sLo /tmp/terraform.zip "https://releases.hashicorp.com/terraform/${TFV}/terraform_${TFV}_linux_amd64.zip" && unzip -o -q /tmp/terraform.zip terraform -d ~/bin && rm /tmp/terraform.zip && terraform version
    ```
    The same command **updates** Terraform later: it downloads the newest release and replaces `~/bin/terraform`. The deployment state stays compatible. `~/bin` is in the home folder, so Terraform survives CloudShell restarts.
