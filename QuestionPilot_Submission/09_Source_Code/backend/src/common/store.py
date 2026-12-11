@@ -56,7 +56,8 @@ def get_settings() -> dict:
     out = {**config.DEFAULT_SETTINGS, "routing": dict(config.DEFAULT_SETTINGS["routing"])}
     if item:
         for k, cast in (("auto_approve_threshold", float), ("reuse_similarity", float),
-                        ("manual_minutes_per_question", int), ("review_minutes_per_question", int)):
+                        ("manual_minutes_per_question", int), ("review_minutes_per_question", int),
+                        ("library_auto_apply_threshold", float), ("dedup_similarity", float), ("full_recheck_ratio", float)):
             if k in item:
                 out[k] = cast(item[k])
         if "routing" in item:

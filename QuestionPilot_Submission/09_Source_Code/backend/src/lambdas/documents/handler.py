@@ -1,4 +1,4 @@
-"""Knowledge-base documents (Implements F-11, F-13, F-14, F-15, F-16)."""
+"""Knowledge-base documents (Implements F-11, F-13, F-14, F-15, F-16, F-48, F-52)."""
 import json
 import re
 
@@ -49,7 +49,8 @@ def check_extension(filename: str) -> str:
     return ext
 
 
-DOC_SQL = ("SELECT d.doc_id, d.filename, d.category, d.status, d.current_version, d.uploaded_by, " + db.ts("d.updated_at") + ", "
+PATCH_SPEC = {"auto_apply_threshold": {"type": "number", "min": 0, "max": 1, "nullable": True, "required": True}}
+DOC_SQL = ("SELECT d.doc_id, d.filename, d.category, d.status, d.current_version, d.uploaded_by, d.auto_apply_threshold, " + db.ts("d.updated_at") + ", "
            "COALESCE(v.chunk_count, 0) AS chunk_count FROM documents d "
            "LEFT JOIN document_versions v ON v.doc_id = d.doc_id AND v.version = d.current_version ")
 
@@ -94,7 +95,22 @@ def _detail(doc_id: str):
     doc = rows[0]
     doc["versions"] = db.query("SELECT version, status, size_bytes, chunk_count, uploaded_by, error, " + db.ts("created_at") +
                                " FROM document_versions WHERE doc_id = :d ORDER BY version DESC", {"d": doc_id})
+    runs = db.query("SELECT version, status, mode, chunks_unchanged, chunks_modified, chunks_deleted, chunks_added, answers_total, "
+                    "answers_rechecked, auto_applied, sent_to_review, input_tokens, output_tokens, " + db.ts("created_at") +
+                    " FROM recheck_runs WHERE doc_id = :d ORDER BY version DESC LIMIT 5", {"d": doc_id})
+    doc["rechecks"] = runs
     return doc
+
+
+@router.route("PATCH", "/api/documents/{doc_id}")
+def update_document(req):
+    """F-48: per-document override of the library auto-apply threshold (null = use the global setting)."""
+    req.require_admin()
+    d = validate(req.json(), PATCH_SPEC)
+    if not db.execute("UPDATE documents SET auto_apply_threshold = :t, updated_at = now() WHERE doc_id = :d AND status <> 'REMOVED'",
+                      {"t": d["auto_apply_threshold"], "d": req.path_params["doc_id"]}):
+        raise not_found("Document")
+    return _detail(req.path_params["doc_id"])
 
 
 @router.route("GET", "/api/documents/{doc_id}")

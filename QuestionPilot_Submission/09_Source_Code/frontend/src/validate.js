@@ -53,5 +53,8 @@ export function validateSettings(s) {
   if (!inr(s.reuse_similarity, 0.8, 0.99)) e.reuse_similarity = 'Between 0.80 and 0.99.';
   if (!inr(s.manual_minutes_per_question, 1, 240)) e.manual_minutes_per_question = 'Between 1 and 240.';
   if (!inr(s.review_minutes_per_question, 1, 240)) e.review_minutes_per_question = 'Between 1 and 240.';
+  if (s.library_auto_apply_threshold !== undefined && !inr(s.library_auto_apply_threshold, 0, 1)) e.library_auto_apply_threshold = 'Between 0.00 and 1.00.';
+  if (s.dedup_similarity !== undefined && !inr(s.dedup_similarity, 0.3, 0.99)) e.dedup_similarity = 'Between 0.30 and 0.99.';
+  if (s.full_recheck_ratio !== undefined && !inr(s.full_recheck_ratio, 0.05, 1)) e.full_recheck_ratio = 'Between 0.05 and 1.00.';
   return e;
 }

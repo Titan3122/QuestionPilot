@@ -8,6 +8,8 @@ const BADGE = {
   PROCESSING: 'blue', UPLOADED: 'blue', UPLOADING: 'blue', PENDING: 'blue', INGESTING: 'blue', MEDIUM: 'amber',
   IN_REVIEW: 'amber', NEEDS_REVIEW: 'amber', OPEN: 'amber', REVIEW: 'amber', LOW: 'red',
   OUTDATED: 'red', FAILED: 'red', REVALIDATE: 'red', RETIRED: 'gray', SUPERSEDED: 'gray', CANCELLED: 'gray',
+  DEDUP: 'blue', DIFF: 'blue', FULL: 'amber', keep: 'green', update: 'amber', obsolete: 'red', duplicate: 'red', overlapping: 'amber', distinct: 'green',
+  AUTO_UPDATE: 'blue', CREATED: 'green', BASELINE: 'gray', EDIT: 'blue', APPROVED_NEW: 'green', REVERT: 'amber', MERGE: 'blue', MERGED_INTO: 'gray', RETIRE: 'gray',
 };
 export const Badge = ({ value, children }) => <span className={`badge ${BADGE[value] || ''}`}>{children || String(value).replace('_', ' ')}</span>;
 

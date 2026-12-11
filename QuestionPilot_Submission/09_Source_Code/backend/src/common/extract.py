@@ -51,7 +51,7 @@ def _pdf(data: bytes) -> str:
 
 
 def require_text(text: str) -> str:
-    text = re.sub(r"\s+\n", "\n", text).strip()
+    text = re.sub(r"[ \t]+\n", "\n", text).strip()  # trailing spaces only: blank lines separate paragraphs
     if len(text) < 20:
         raise ExtractError("No extractable text found (scanned images are not supported)")
     return text

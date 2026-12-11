@@ -2,7 +2,7 @@
 (Implements F-25, F-26, F-27, F-28, F-29)."""
 import logging
 
-from common import bedrock, config, rag, store
+from common import bedrock, config, library, rag, store
 
 log = logging.getLogger()
 log.setLevel(logging.INFO)
@@ -50,7 +50,11 @@ def process(qid: str, row: int, settings=None):
     set_expr = "SET answer = :a, category = :c, confidence = :cf, confidence_level = :l, #st = :s, origin = :o, sources = :src"
     if status == "AUTO_APPROVED":
         if result["origin"] == "DOCUMENTS" and emb is not None:  # new approved knowledge goes to the library
-            rag.add_library_answer(store.new_id(), text, result["answer"], result["category"], emb, "system", result["sources"], qid)
+            try:  # F-50: duplicate check before the library grows
+                library.save_with_dedup(text, result["answer"], result["category"], emb, "system", result["sources"], qid, settings)
+            except Exception as e:
+                log.error("Duplicate check failed for %s/%s: %s", qid, row, type(e).__name__)
+                rag.add_library_answer(store.new_id(), text, result["answer"], result["category"], emb, "system", result["sources"], qid)
         qtable.update_item(Key={"questionnaire_id": qid, "row": row}, UpdateExpression=set_expr,
                            ExpressionAttributeNames={"#st": "status"}, ExpressionAttributeValues=values)
         _counters(qid, answered=1, auto_approved=1)

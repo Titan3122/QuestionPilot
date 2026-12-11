@@ -33,5 +33,8 @@ describe('validation', () => {
     const ok = { auto_approve_threshold: 0.8, reuse_similarity: 0.93, manual_minutes_per_question: 15, review_minutes_per_question: 4 };
     expect(validateSettings(ok)).toEqual({});
     expect(Object.keys(validateSettings({ ...ok, reuse_similarity: 0.5, auto_approve_threshold: NaN }))).toEqual(['auto_approve_threshold', 'reuse_similarity']);
+    expect(validateSettings({ ...ok, library_auto_apply_threshold: 0, dedup_similarity: 0.8, full_recheck_ratio: 0.5 })).toEqual({});
+    expect(Object.keys(validateSettings({ ...ok, library_auto_apply_threshold: 1.2, dedup_similarity: 0.2, full_recheck_ratio: 0 })))
+      .toEqual(['library_auto_apply_threshold', 'dedup_similarity', 'full_recheck_ratio']);
   });
 });

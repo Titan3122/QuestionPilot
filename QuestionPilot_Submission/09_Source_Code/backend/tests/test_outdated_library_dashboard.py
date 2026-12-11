@@ -13,40 +13,54 @@ NEW_CHUNK = {"chunk_id": 9, "doc_id": "policy-docx", "filename": "Policy.docx", 
 
 
 def setup(fakedb, monkeypatch, chunks=(NEW_CHUNK,)):
-    fakedb.on(r"FROM library_answers a\s+JOIN library_sources", AFFECTED).on(r"FROM library_sources WHERE answer_id", SRC)
-    monkeypatch.setattr(rag, "search_chunks", lambda emb, k=5: list(chunks))
+    fakedb.on(r"FROM library_answers a JOIN library_sources", AFFECTED).on(r"FROM library_sources WHERE answer_id", SRC)
+    fakedb.on(r"SELECT answer_id, question_text, answer_text, category, status FROM library_answers",
+              lambda sql, p: [{**next(a for a in AFFECTED if a["answer_id"] == p["a"]), "status": "CURRENT"}])
+    monkeypatch.setattr(rag, "search_doc_chunks", lambda emb, d, v, k=3: list(chunks))
 
 
-def test_new_version_flags_answers_and_creates_revalidate_tasks_with_new_drafts(aws, users, fake_bedrock, fakedb, monkeypatch):
+def tasks():
+    return {t["answer_id"]: t for t in store.table(lambda: "qp-tasks").scan()["Items"]}
+
+
+def test_full_recheck_without_previous_version_applies_confident_results_and_reviews_the_rest(aws, users, fake_bedrock, fakedb, monkeypatch):
     setup(fakedb, monkeypatch)
     out = flag.handler({"doc_id": "policy-docx", "new_version": 2, "reason": "Policy.docx changed to version 2"})
-    assert out == {"flagged": 2}
-    flagged = fakedb.executed("SET status = 'OUTDATED'")
-    assert {c[2]["a"] for c in flagged} == {"a1", "a2"} and flagged[0][2]["r"] == "Policy.docx changed to version 2"
+    assert out["mode"] == "FULL" and out["answers_rechecked"] == 2 and out["auto_applied"] == 1 and out["sent_to_review"] == 1
     # the query only selects answers citing an older version
     assert any("s.version < :nv" in c[1] and c[2]["nv"] == 2 for c in fakedb.calls if c[0] == "query")
-    tasks = {t["answer_id"]: t for t in store.table(lambda: "qp-tasks").scan()["Items"]}
-    assert set(tasks) == {"a1", "a2"} and all(t["type"] == "REVALIDATE" and t["status"] == "OPEN" for t in tasks.values())
-    assert tasks["a1"]["new_draft"].startswith("We encrypt") and tasks["a1"]["new_sources"][0]["version"] == 2
-    assert tasks["a1"]["draft_answer"] == "90 days." and tasks["a1"]["sources"][0]["version"] == 1 and tasks["a1"]["new_version"] == 2
-    assert tasks["a1"]["assignee_id"] == "u-sec" and tasks["a2"]["assignee_id"] == "u-priv"  # routed by category
+    # a1: the model proposes an update but its quote is not in the new text -> below 0.80 -> review with the proposal
+    flagged = fakedb.executed("SET status = 'OUTDATED'")
+    assert [c[2]["a"] for c in flagged] == ["a1"] and flagged[0][2]["r"] == "Policy.docx changed to version 2"
+    t = tasks()
+    assert set(t) == {"a1"} and t["a1"]["type"] == "REVALIDATE" and t["a1"]["proposal_decision"] == "update"
+    assert t["a1"]["new_draft"] == "We retain security logs for 180 days." and t["a1"]["new_sources"][0]["version"] == 2
+    assert t["a1"]["draft_answer"] == "90 days." and t["a1"]["assignee_id"] == "u-sec" and float(t["a1"]["threshold"]) == 0.8
+    # a2: confident keep -> applied automatically: anchors move to the new chunk, no history row (text unchanged)
+    moved = [c for c in fakedb.executed("DELETE FROM library_sources WHERE answer_id = :a AND doc_id") if c[2]["a"] == "a2"]
+    assert moved and not fakedb.executed("INSERT INTO library_answer_versions")
+    run = fakedb.executed("UPDATE recheck_runs SET status")[-1][2]
+    assert run["st"] == "DONE" and run["mode"] == "FULL" and run["ar"] == 2 and run["aa"] == 1 and run["sr"] == 1 and run["it"] > 0
 
 
-def test_removed_document_has_no_new_draft(aws, users, fake_bedrock, fakedb, monkeypatch):
+def test_removed_document_proposes_retirement_for_review(aws, users, fake_bedrock, fakedb, monkeypatch):
     setup(fakedb, monkeypatch)
     flag.handler({"doc_id": "policy-docx", "new_version": None, "reason": "The source document was removed"})
-    assert all(t["new_draft"] is None for t in store.table(lambda: "qp-tasks").scan()["Items"])
+    assert all(t["new_draft"] is None and t["proposal_decision"] == "obsolete" for t in tasks().values()) and len(tasks()) == 2
     assert any("TRUE" in c[1] and "nv" not in c[2] for c in fakedb.calls if c[0] == "query")  # every version counts when removed
+    assert not fake_bedrock.tool_calls  # no model call for a removed document
 
 
-def test_insufficient_new_evidence_or_model_error_still_creates_task(aws, users, fake_bedrock, fakedb, monkeypatch):
+def test_no_new_evidence_means_obsolete_which_is_never_applied_automatically(aws, users, fake_bedrock, fakedb, monkeypatch):
     setup(fakedb, monkeypatch, chunks=())
     assert flag.handler({"doc_id": "policy-docx", "new_version": 2})["flagged"] == 2
-    assert all(t["new_draft"] is None for t in store.table(lambda: "qp-tasks").scan()["Items"])
+    assert all(t["proposal_decision"] == "obsolete" and t["new_draft"] is None for t in tasks().values())
+    assert not fakedb.executed("UPDATE library_answers SET question_text")
 
 
 def test_nothing_to_flag(aws, users, fake_bedrock, fakedb):
-    assert flag.handler({"doc_id": "other", "new_version": 2}) == {"flagged": 0}
+    out = flag.handler({"doc_id": "other", "new_version": 2})
+    assert out["flagged"] == 0 and out["answers_total"] == 0
     assert not fakedb.executed("OUTDATED")
 
 
@@ -78,11 +92,13 @@ def test_library_semantic_search(aws, fake_bedrock, fakedb):
 def test_library_get_and_retire(aws, fakedb):
     assert call(lib, "GET /api/library/{answer_id}", path={"answer_id": "zz"})[0] == 404
     assert call(lib, "DELETE /api/library/{answer_id}", user="u2", groups="[user]", path={"answer_id": "a1"})[0] == 403
+    fakedb.on(r"FROM library_answers WHERE answer_id = :a$", lambda sql, p: [{"answer_id": "a1", "question_text": "Q", "answer_text": "A",
+                                                                              "category": "security", "status": "CURRENT"}] if p["a"] == "a1" else [])
     assert call(lib, "DELETE /api/library/{answer_id}", path={"answer_id": "a1"})[0] == 204
-    assert fakedb.executed("SET status = 'RETIRED'")
-    fakedb.execute = lambda *a, **k: 0
-    from common import db
-    db.execute = lambda *a, **k: 0
+    upd = fakedb.executed("UPDATE library_answers SET question_text")[0][2]
+    assert upd["s"] == "RETIRED" and upd["a"] == "a1"
+    ver = fakedb.executed("INSERT INTO library_answer_versions")[0][2]
+    assert ver["ct"] == "RETIRE" and ver["st"] == "RETIRED" and ver["by"] == "Admin A"
     assert call(lib, "DELETE /api/library/{answer_id}", path={"answer_id": "gone"})[0] == 404
 
 

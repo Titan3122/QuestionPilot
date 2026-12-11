@@ -8,7 +8,7 @@ Serverless application that answers customer security questionnaires from your o
 | `frontend/` | React 18 and Vite web app |
 | `demo_data/` | Generator for the synthetic company (Northwind) and the customer questionnaire (Helios) |
 | `infra/` | Terraform for every AWS resource |
-| `scripts/` | `deploy.sh`, `destroy.sh`, `seed.py` |
+| `scripts/` | `deploy.sh` (install), `update.sh` (deploy a new version), `destroy.sh`, `seed.py`, `provision_db.py`, `maintenance.py` (anchor backfill, library duplicate report), `upload_demo_docs.py`, `run_demo_questionnaire.py` |
 | `INSTALL.md` | Installation on a clean AWS account, demo script and tests |
 
 API contract: `../11_Developer_Documentation/openapi.yaml` (Swagger/OpenAPI 3). Developer documentation: `../11_Developer_Documentation/`.

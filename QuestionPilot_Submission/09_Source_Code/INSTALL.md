@@ -57,9 +57,24 @@ Upload the zip with **Actions, Upload file**, unzip it with `unzip QuestionPilot
 4. In **Questionnaires**, upload `helios_questionnaire/Helios_Vendor_Security_Questionnaire.xlsx` and start it with the proposed columns. Alternatively, `python3 scripts/run_demo_questionnaire.py` runs it from the shell as the admin and prints each answer next to the expected outcome.
 5. Expected result (see `helios_questionnaire/expected_outcomes.csv`): 24 clear questions are answered with sources, 7 partly covered questions get a lower confidence and a review task, and 9 questions that the documents do not cover (for example things Northwind never wrote down) are never invented: they arrive as review tasks with an empty draft.
 6. Sign in as the normal user, resolve the review tasks in **My tasks**, then download the answered workbook.
-7. Show outdated detection: upload `northwind_docs_v2/Information_Security_Policy.docx` (same file name, new content: logs kept 180 days instead of 90). The library answer for log retention becomes OUTDATED and a re-validate task appears.
+7. Show the library re-check: upload `northwind_docs_v2/Information_Security_Policy.docx` (same file name, new content: logs kept 180 days instead of 90), or run `python3 scripts/upload_demo_docs.py --v2`. Only answers anchored to the changed sections are re-checked. A confident update (the log-retention answer) is applied automatically and appears in the answer's **History** in the Library; a less certain one arrives as a re-validate task with the AI's proposal, confidence and reason. The document's page lists the run: sections changed, answers re-checked, applied automatically, sent to review, tokens.
+8. Show the section diff: run `python3 scripts/upload_demo_docs.py --v3` (or upload `northwind_docs_v3/Information_Security_Policy.docx`). In this version one section changes (vulnerability scans every day instead of every week), one section is removed (vendor management) and one changes only in spacing. Only the answers on the vulnerability section are sent to the model; the spacing change counts as unchanged.
+9. Show duplicate detection: run `python3 scripts/run_demo_questionnaire.py --orion` (or upload `orion_questionnaire/Orion_Supplier_Security_Review.xlsx`). Four of its six questions reword questions already in the library; they are reused or merged instead of adding new library entries, and uncertain cases appear as **Possible duplicate** tasks. `python3 scripts/maintenance.py dedupe` then checks the whole library for near-duplicates and writes `dedupe_report.md` without changing anything (`--apply` turns the proposals into review tasks).
 
-## 4. Remove everything
+## 4. Update an existing installation
+
+To deploy a newer version of the code to a system that is already running, replace the source folder with the new one (keep `infra/terraform.tfstate`) and run, from `09_Source_Code`:
+
+```bash
+scripts/update.sh                       # Lambda code, infrastructure and database schema changes, web app; data and accounts stay
+python3 scripts/maintenance.py backfill # once, when upgrading from a version without the library re-check (section anchors)
+```
+
+In CloudShell, run `export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin` first, as for the installation.
+
+Library automation settings (admin, **Settings** page): *Library auto-apply threshold* (default 0.80, 0 to 1) decides which re-check and duplicate decisions are applied without a person; retiring an answer always needs a person. Each document can override it on the **Documents** page. *Duplicate check similarity* (default 0.80) and *Full re-check above changed share* (default 0.50) tune the duplicate search and the fallback to a full re-check.
+
+## 5. Remove everything
 
 ```bash
 scripts/destroy.sh      # asks you to type "destroy"
@@ -67,14 +82,14 @@ scripts/destroy.sh      # asks you to type "destroy"
 
 This deletes all resources and data. Check the AWS Billing console the next day to confirm nothing remains.
 
-## 5. Tests
+## 6. Tests
 
 ### Automatic tests (no AWS needed)
 
 ```bash
 cd backend
 pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest                 # 130+ tests, about 30 seconds
+python -m pytest                 # 169 tests, about 30 seconds
 
 cd ../frontend
 npm install && npm test          # client validation
@@ -93,7 +108,7 @@ npm run build                    # production build must succeed
 | 6 | Run the demo in section 3 | Results as described there |
 | 7 | CloudWatch, Step Functions | Execution succeeded; no Lambda errors |
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Message or symptom | Cause and fix |
 |---|---|
@@ -104,7 +119,9 @@ npm run build                    # production build must succeed
 | Site shows the login page but sign-in fails with a configuration error | `config.json` is missing in the web bucket; run `terraform apply` again. |
 | `no space left on device` in CloudShell | Home folder is full. Run `rm -rf infra/.terraform backend/build`, then `export TF_DATA_DIR=/tmp/tfdata` and run `scripts/deploy.sh` again. |
 | `deploy.sh` says a tool is missing | Install it (section 1) and run it again. |
+| Every document change re-checks all answers (mode FULL on the Documents page) | The old version has no section hashes (installed before the re-check feature): run `python3 scripts/maintenance.py backfill` once. FULL is also used on purpose when more than half the sections changed. |
+| A re-check result was applied automatically but is wrong | Open the answer in the **Library**, then **History**, and choose **Revert to this** on the earlier version. Raise the threshold for that document if it should always be reviewed. |
 
-## 7. Cost while running
+## 8. Cost while running
 
 The database is created with minimum capacity 0, so it pauses when idle and costs almost nothing then; the estimate in folder 06 assumes it is always on (worst case). Run `scripts/destroy.sh` when you no longer need the system.

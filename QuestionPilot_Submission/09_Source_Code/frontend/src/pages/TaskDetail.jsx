@@ -5,7 +5,9 @@ import { Alert, Badge, Field, Loading, Sources, useLoad } from '../components/ui
 import { validateAnswer } from '../validate.js';
 import { useSession } from '../session.jsx';
 
-// Screens 08 (review a draft answer) and 09 (re-validate an outdated library answer).
+// Screens 08 (review a draft answer), 09 (re-validate an outdated library answer) and 14 (possible duplicate).
+
+const DECISION = { keep: 'Keep the saved answer', update: 'Update the answer', obsolete: 'Retire the answer' };
 export default function TaskDetail() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -23,6 +25,7 @@ export default function TaskDetail() {
   if (t.error) return <Alert>{t.error}</Alert>;
   const d = t.data;
   const revalidate = d.type === 'REVALIDATE';
+  const dedup = d.type === 'DEDUP';
   const open = d.status === 'OPEN';
 
   async function resolve(body) {
@@ -38,12 +41,51 @@ export default function TaskDetail() {
   const draft = revalidate ? d.new_draft : d.draft_answer;
   return (
     <>
-      <h2>{revalidate ? 'Re-validate' : 'Review'}: {d.question || d.title} <Badge value={d.type} /></h2>
+      <h2>{revalidate ? 'Re-validate' : dedup ? 'Possible duplicate' : 'Review'}: {d.question || d.title} <Badge value={d.type} /></h2>
       <Alert>{error}</Alert>
       {!open && <Alert kind="info">This task is already done ({d.resolution || 'resolved'}).</Alert>}
       {revalidate && <Alert>{d.outdated_reason || 'A source document changed. This answer may be wrong.'}</Alert>}
+      {revalidate && d.proposal_decision && (
+        <div className="card">
+          <h3>AI re-check: <Badge value={d.proposal_decision}>{DECISION[d.proposal_decision]}</Badge>{' '}
+            <Badge value={d.confidence >= 0.8 ? 'HIGH' : d.confidence >= 0.5 ? 'MEDIUM' : 'LOW'}>{Math.round((d.confidence || 0) * 100)}% confidence</Badge>
+            {d.recheck_mode && <> <Badge value={d.recheck_mode}>{d.recheck_mode === 'DIFF' ? 'changed section only' : 'full re-check'}</Badge></>}</h3>
+          <div>{d.proposal_reason}</div>
+          {d.proposal_quote && <div className="hint" style={{ marginTop: 6 }}>Source: “{d.proposal_quote}”</div>}
+          <div className="hint" style={{ marginTop: 6 }}>
+            {d.proposal_decision === 'obsolete' ? 'Retiring an answer always needs a person.' : `Below the auto-apply threshold of ${Math.round((d.threshold ?? 0.8) * 100)}%, so a person decides.`}
+          </div>
+        </div>
+      )}
 
-      {revalidate ? (
+      {dedup ? (
+        <div className="cols2">
+          <div className="card" style={{ borderColor: 'var(--green)' }}>
+            <h3>{d.member_answer_id ? 'Entry proposed for merging' : 'New answer'}</h3>
+            <div className="hint">{d.question}</div>
+            <div className="answer-box">{d.draft_answer}</div>
+            <div className="hint" style={{ marginTop: 8 }}>{d.member_answer_id ? 'Found by the library clean-up job.' : 'Not saved to the library yet. The questionnaire itself already has this answer.'}</div>
+          </div>
+          <div className="card">
+            <h3>Similar saved answers</h3>
+            {(d.candidates || []).map((c) => (
+              <div key={c.answer_id} style={{ borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 10 }}>
+                <div className="hint">{c.question_text}</div>
+                <div className="answer-box">{c.answer_text}</div>
+                <div className="row" style={{ marginTop: 6 }}>
+                  <Badge value={c.classification} /> <span className="hint">{Math.round(c.similarity * 100)}% similar · {Math.round(c.confidence * 100)}% confidence · {c.reason}</span>
+                </div>
+                {open && mode === 'view' && (
+                  <div className="row" style={{ marginTop: 6 }}>
+                    <button className="btn small primary" disabled={busy} onClick={() => resolve({ action: 'MERGE', target_id: c.answer_id, use_new_text: true })}>Merge, use new wording</button>
+                    <button className="btn small" disabled={busy} onClick={() => resolve({ action: 'MERGE', target_id: c.answer_id, use_new_text: false })}>Merge, keep this wording</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : revalidate ? (
         <div className="cols2">
           <div className="card"><h3>Current library answer</h3><div className="answer-box">{d.draft_answer}</div><h3 style={{ marginTop: 12 }}>Based on</h3><Sources sources={d.sources} /></div>
           <div className="card" style={{ borderColor: 'var(--green)' }}>
@@ -64,7 +106,12 @@ export default function TaskDetail() {
 
       {open && mode === 'view' && (
         <div className="row">
-          {revalidate ? (
+          {dedup ? (
+            <>
+              <button className="btn" disabled={busy} onClick={() => resolve({ action: 'KEEP_BOTH' })}>{d.member_answer_id ? 'Not a duplicate, keep both' : 'Not a duplicate, save as new'}</button>
+              <button className="btn danger" disabled={busy} onClick={() => resolve({ action: 'DISCARD' })}>{d.member_answer_id ? 'Retire this entry' : 'Discard the new answer'}</button>
+            </>
+          ) : revalidate ? (
             <>
               <button className="btn primary" disabled={busy || !draft} onClick={() => resolve({ action: 'APPROVE_NEW' })}>Approve new</button>
               <button className="btn" disabled={busy} onClick={() => resolve({ action: 'KEEP_OLD' })}>Keep old</button>

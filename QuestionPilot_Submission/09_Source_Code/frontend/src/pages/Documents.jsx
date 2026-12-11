@@ -16,7 +16,16 @@ export default function Documents() {
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState(null);
   const [del, setDel] = useState(null);
+  const [thr, setThr] = useState('');
+  const [thrError, setThrError] = useState('');
   const input = useRef();
+
+  async function saveThreshold(value) {
+    setThrError('');
+    const n = value === '' ? null : Number(value);
+    if (n !== null && (Number.isNaN(n) || n < 0 || n > 1)) return setThrError('Between 0.00 and 1.00, or empty to use the global setting.');
+    try { const d = await api.updateDocument(detail.doc_id, { auto_apply_threshold: n }); setDetail(d); setThr(d.auto_apply_threshold ?? ''); } catch (e) { setThrError(e.message); }
+  }
 
   async function upload(e) {
     e.preventDefault();
@@ -35,7 +44,7 @@ export default function Documents() {
 
   async function show(d) {
     setError('');
-    try { setDetail(await api.document(d.doc_id)); } catch (e) { setError(e.message); }
+    try { const x = await api.document(d.doc_id); setDetail(x); setThr(x.auto_apply_threshold ?? ''); setThrError(''); } catch (e) { setError(e.message); }
   }
 
   return (
@@ -73,6 +82,23 @@ export default function Documents() {
             <tbody>{(detail.versions || []).map((v) => (
               <tr key={v.version}><td>v{v.version}</td><td><Badge value={v.status} /></td><td>{v.chunk_count}</td><td>{v.uploaded_by}</td><td>{fmtDate(v.created_at)}{v.error && <div className="field-error">{v.error}</div>}</td></tr>
             ))}</tbody></table>
+          <h3 style={{ marginTop: 16 }}>Library re-check</h3>
+          <div className="row" style={{ alignItems: 'flex-end' }}>
+            <Field label="Auto-apply threshold for this document" error={thrError} hint="Empty = use the global setting. Use a higher value for documents where every change should be reviewed.">
+              <input type="number" step="0.01" min="0" max="1" style={{ width: 140 }} value={thr} onChange={(e) => setThr(e.target.value)} placeholder="global" />
+            </Field>
+            <button className="btn small" onClick={() => saveThreshold(String(thr))}>Save</button>
+            {detail.auto_apply_threshold != null && <button className="btn small" onClick={() => saveThreshold('')}>Use global</button>}
+          </div>
+          {(detail.rechecks || []).length > 0 && (
+            <table style={{ marginTop: 10 }}><thead><tr><th>Version</th><th>Mode</th><th>Sections changed</th><th>Answers re-checked</th><th>Applied automatically</th><th>Sent to review</th><th>Tokens</th></tr></thead>
+              <tbody>{detail.rechecks.map((r) => (
+                <tr key={r.version}><td>v{r.version}</td><td><Badge value={r.mode || r.status}>{r.mode === 'DIFF' ? 'changed sections' : r.mode === 'FULL' ? 'full' : r.status}</Badge></td>
+                  <td>{r.chunks_modified} changed, {r.chunks_deleted} removed, {r.chunks_added} added, {r.chunks_unchanged} unchanged</td>
+                  <td>{r.answers_rechecked} of {r.answers_total}</td><td>{r.auto_applied}</td><td>{r.sent_to_review}</td>
+                  <td>{(r.input_tokens + r.output_tokens).toLocaleString()}</td></tr>
+              ))}</tbody></table>
+          )}
         </div>
       )}
       {del && (

@@ -1,0 +1,7 @@
+ref,question,expected
+ORI-01,What encryption protects customer data that you store?,DUPLICATE of library: encryption at rest (SEC-001)
+ORI-02,How long are your security logs kept before deletion?,DUPLICATE of library: log retention (SEC-007)
+ORI-03,Is MFA enforced for engineers with production access?,DUPLICATE of library: MFA for production (SEC-003)
+ORI-04,Which third parties process our data on your behalf?,DUPLICATE of library: subprocessors (SEC-015)
+ORI-05,Do you have a formal change management process for code releases?,"NEW: partly covered (peer review, tests)"
+ORI-06,May customers run their own penetration tests against your platform?,NEW: not covered by the documents

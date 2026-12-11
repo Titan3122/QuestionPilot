@@ -19,6 +19,9 @@ DEFAULT_SETTINGS = {
     "reuse_similarity": 0.93,
     "manual_minutes_per_question": 15,
     "review_minutes_per_question": 3,
+    "library_auto_apply_threshold": 0.8,   # re-check and duplicate decisions at or above this are applied automatically (0..1)
+    "dedup_similarity": 0.4,               # stage-1 cutoff for duplicate candidates (cosine similarity of the questions)
+    "full_recheck_ratio": 0.5,             # above this share of changed chunks a document change triggers a full re-check
     "routing": {"security": "security", "privacy": "privacy", "infrastructure": "infrastructure", "legal": "legal", "hr": "hr"},
 }
 

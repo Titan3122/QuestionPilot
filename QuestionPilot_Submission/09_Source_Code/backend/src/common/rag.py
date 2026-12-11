@@ -90,7 +90,7 @@ def build_user_prompt(question: str, sources: list) -> str:
 
 def search_chunks(embedding: list, k=TOP_K) -> list:
     rows = db.query(
-        "SELECT c.chunk_id, c.doc_id, d.filename, c.version, c.text, "
+        "SELECT c.chunk_id, c.doc_id, d.filename, c.version, c.text, c.content_hash, "
         "1 - (c.embedding <=> CAST(:v AS vector)) AS score "
         "FROM chunks c JOIN documents d ON d.doc_id = c.doc_id "
         "WHERE c.active AND d.status <> 'REMOVED' ORDER BY c.embedding <=> CAST(:v AS vector) LIMIT :k",
@@ -98,9 +98,20 @@ def search_chunks(embedding: list, k=TOP_K) -> list:
     return [{**r, "score": float(r["score"])} for r in rows]
 
 
+def search_doc_chunks(embedding: list, doc_id: str, version: int, k=3) -> list:
+    """Nearest chunks inside one document version (used by re-checks and the anchor backfill)."""
+    rows = db.query(
+        "SELECT c.chunk_id, c.doc_id, d.filename, c.version, c.text, c.content_hash, c.section, "
+        "1 - (c.embedding <=> CAST(:v AS vector)) AS score FROM chunks c JOIN documents d ON d.doc_id = c.doc_id "
+        "WHERE c.doc_id = :d AND c.version = :ver ORDER BY c.embedding <=> CAST(:v AS vector) LIMIT :k",
+        {"v": db.vec(embedding), "d": doc_id, "ver": int(version), "k": k})
+    return [{**r, "score": float(r["score"])} for r in rows]
+
+
 def to_source(chunk: dict) -> dict:
     return {"doc_id": chunk["doc_id"], "filename": chunk["filename"], "version": int(chunk["version"]),
-            "chunk_id": int(chunk["chunk_id"]), "snippet": chunk["text"][:240], "score": round(chunk["score"], 3)}
+            "chunk_id": int(chunk["chunk_id"]), "snippet": chunk["text"][:240], "score": round(float(chunk.get("score", 0)), 3),
+            "content_hash": chunk.get("content_hash", "")}
 
 
 def generate(question: str, chunks: list) -> dict:
@@ -128,13 +139,6 @@ def library_sources(answer_id: str) -> list:
 
 
 def add_library_answer(answer_id, question, answer, category, embedding, approved_by, sources, origin_questionnaire=None):
-    """Insert an approved answer and its sources into the library (CURRENT)."""
-    db.execute(
-        "INSERT INTO library_answers (answer_id, question_text, answer_text, category, status, embedding, approved_by, origin_questionnaire_id) "
-        "VALUES (:id, :q, :a, :c, 'CURRENT', CAST(:v AS vector), :by, :oq)",
-        {"id": answer_id, "q": question, "a": answer, "c": category, "v": db.vec(embedding), "by": approved_by, "oq": origin_questionnaire})
-    for s in sources:
-        db.execute(
-            "INSERT INTO library_sources (answer_id, doc_id, filename, version, chunk_id, snippet, score) VALUES (:a, :d, :f, :ver, :ch, :sn, :sc)",
-            {"a": answer_id, "d": s["doc_id"], "f": s["filename"], "ver": int(s["version"]), "ch": int(s["chunk_id"]),
-             "sn": s["snippet"], "sc": float(s["score"])})
+    """Insert an approved answer and its sources into the library (CURRENT), with a CREATED history row."""
+    from . import library
+    return library.create_entry(answer_id, question, answer, category, embedding, approved_by, sources, origin_questionnaire)

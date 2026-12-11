@@ -23,6 +23,7 @@ locals {
         "GET /api/documents",
         "POST /api/documents/upload-url",
         "GET /api/documents/{doc_id}",
+        "PATCH /api/documents/{doc_id}",
         "DELETE /api/documents/{doc_id}",
       ]
     }
@@ -53,7 +54,10 @@ locals {
         "GET /api/library",
         "POST /api/library/search",
         "GET /api/library/{answer_id}",
+        "PUT /api/library/{answer_id}",
         "DELETE /api/library/{answer_id}",
+        "GET /api/library/{answer_id}/versions",
+        "POST /api/library/{answer_id}/revert",
       ]
     }
     dashboard = {

@@ -114,6 +114,19 @@ paths:
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/DocumentDetail'}}}}
         '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Documents]
+      operationId: updateDocument
+      summary: Set or clear the document's own auto-apply threshold for library re-checks (admin only, F-48)
+      parameters: [{$ref: '#/components/parameters/DocId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [auto_apply_threshold], properties: {auto_apply_threshold: {type: number, minimum: 0, maximum: 1, nullable: true, description: 'null = use the global setting'}}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/DocumentDetail'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
     delete:
       tags: [Documents]
       operationId: deleteDocument
@@ -297,6 +310,18 @@ paths:
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/LibraryAnswer'}}}}
         '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      tags: [Library]
+      operationId: editLibraryAnswer
+      summary: Edit a library answer (versioned, can be reverted; F-49)
+      parameters: [{$ref: '#/components/parameters/AnswerId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [answer_text], properties: {question_text: {type: string, minLength: 5, maxLength: 1000}, answer_text: {type: string, minLength: 3, maxLength: 4000}, note: {type: string, maxLength: 500}}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/LibraryAnswer'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
     delete:
       tags: [Library]
       operationId: retireLibraryAnswer
@@ -305,6 +330,30 @@ paths:
       responses:
         '204': {description: Retired}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/library/{answer_id}/versions:
+    get:
+      tags: [Library]
+      operationId: listLibraryAnswerVersions
+      summary: Version history of a library answer, newest first (F-49)
+      parameters: [{$ref: '#/components/parameters/AnswerId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/LibraryVersion'}}}}}}}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/library/{answer_id}/revert:
+    post:
+      tags: [Library]
+      operationId: revertLibraryAnswer
+      summary: Restore the text of an earlier version (recorded as a new REVERT version; F-49)
+      parameters: [{$ref: '#/components/parameters/AnswerId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [version_no], properties: {version_no: {type: integer, minimum: 1}}}}}
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/LibraryAnswer'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
 
   /api/dashboard:
@@ -411,6 +460,7 @@ components:
         status: {type: string, enum: [PROCESSING, READY, FAILED, REMOVED]}
         current_version: {type: integer}
         chunk_count: {type: integer}
+        auto_apply_threshold: {type: number, nullable: true, description: Per-document override of library_auto_apply_threshold}
         updated_at: {type: string, format: date-time}
         uploaded_by: {type: string}
     DocumentVersion:
@@ -429,6 +479,24 @@ components:
         - type: object
           properties:
             versions: {type: array, items: {$ref: '#/components/schemas/DocumentVersion'}}
+            rechecks: {type: array, items: {$ref: '#/components/schemas/RecheckRun'}, description: Last re-check runs, newest first}
+    RecheckRun:
+      type: object
+      properties:
+        version: {type: integer}
+        status: {type: string, enum: [RUNNING, DONE, FAILED]}
+        mode: {type: string, enum: [DIFF, FULL]}
+        chunks_unchanged: {type: integer}
+        chunks_modified: {type: integer}
+        chunks_deleted: {type: integer}
+        chunks_added: {type: integer}
+        answers_total: {type: integer}
+        answers_rechecked: {type: integer}
+        auto_applied: {type: integer}
+        sent_to_review: {type: integer}
+        input_tokens: {type: integer}
+        output_tokens: {type: integer}
+        created_at: {type: string, format: date-time}
     DocumentUploadRequest:
       type: object
       required: [filename, size]
@@ -521,7 +589,7 @@ components:
       type: object
       properties:
         task_id: {type: string, format: uuid}
-        type: {type: string, enum: [REVIEW, REVALIDATE]}
+        type: {type: string, enum: [REVIEW, REVALIDATE, DEDUP]}
         status: {type: string, enum: [OPEN, DONE]}
         title: {type: string}
         category: {$ref: '#/components/schemas/Category'}
@@ -543,11 +611,24 @@ components:
             new_draft: {type: string, nullable: true, description: REVALIDATE only; regenerated from the new document version}
             new_sources: {type: array, items: {$ref: '#/components/schemas/Source'}}
             outdated_reason: {type: string, nullable: true}
+            answer_id: {type: string, nullable: true, description: REVALIDATE only}
+            proposal_decision: {type: string, nullable: true, enum: [keep, update, obsolete], description: REVALIDATE only; the model's re-check decision}
+            proposal_reason: {type: string, nullable: true}
+            proposal_quote: {type: string, nullable: true, description: Sentence of the new source cited by the model}
+            threshold: {type: number, nullable: true, description: Auto-apply threshold that the proposal did not reach}
+            recheck_mode: {type: string, nullable: true, enum: [DIFF, FULL]}
+            candidates:
+              type: array
+              description: DEDUP only; existing entries that may duplicate the new one
+              items: {type: object, properties: {answer_id: {type: string}, question_text: {type: string}, answer_text: {type: string}, similarity: {type: number}, classification: {type: string, enum: [duplicate, overlapping, distinct]}, better: {type: string, enum: [new, existing, same]}, confidence: {type: number}, reason: {type: string}}}
+            member_answer_id: {type: string, nullable: true, description: DEDUP from the batch job; the existing entry proposed for merging}
     TaskResolve:
       type: object
       required: [action]
       properties:
-        action: {type: string, enum: [APPROVE, EDIT, REASSIGN, APPROVE_NEW, KEEP_OLD, RETIRE]}
+        action: {type: string, enum: [APPROVE, EDIT, REASSIGN, APPROVE_NEW, KEEP_OLD, RETIRE, KEEP_BOTH, MERGE, DISCARD], description: 'REVIEW: APPROVE, EDIT, REASSIGN. REVALIDATE: APPROVE_NEW, EDIT, KEEP_OLD, RETIRE, REASSIGN. DEDUP: KEEP_BOTH, MERGE, DISCARD, REASSIGN'}
+        target_id: {type: string, description: 'DEDUP MERGE: the candidate entry to keep'}
+        use_new_text: {type: boolean, description: 'DEDUP MERGE: replace the kept entry''s answer with the new wording'}
         answer: {type: string, minLength: 3, maxLength: 4000, description: Required for EDIT}
         assignee_id: {type: string, description: Required for REASSIGN}
         note: {type: string, maxLength: 500}
@@ -565,6 +646,23 @@ components:
         use_count: {type: integer}
         outdated_reason: {type: string, nullable: true}
         similarity: {type: number, nullable: true, description: Only in search results}
+    LibraryVersion:
+      type: object
+      properties:
+        version_no: {type: integer}
+        change_type: {type: string, enum: [BASELINE, CREATED, AUTO_UPDATE, EDIT, APPROVED_NEW, REVERT, MERGE, RETIRE, MERGED_INTO]}
+        question_text: {type: string, description: State after the change}
+        answer_text: {type: string}
+        old_question_text: {type: string, nullable: true}
+        old_answer_text: {type: string, nullable: true}
+        status_after: {$ref: '#/components/schemas/LibraryStatus'}
+        confidence: {type: number, nullable: true}
+        reason: {type: string, nullable: true}
+        model_id: {type: string, nullable: true}
+        applied_by: {type: string, description: "'auto' or the user's name"}
+        doc_id: {type: string, nullable: true}
+        doc_version: {type: integer, nullable: true}
+        created_at: {type: string, format: date-time}
     Dashboard:
       type: object
       properties:
@@ -587,6 +685,9 @@ components:
         reuse_similarity: {type: number, minimum: 0.8, maximum: 0.99, default: 0.93, description: Minimum similarity for reusing a library answer without generating a new one}
         manual_minutes_per_question: {type: integer, minimum: 1, maximum: 240, default: 15}
         review_minutes_per_question: {type: integer, minimum: 1, maximum: 240, default: 3}
+        library_auto_apply_threshold: {type: number, minimum: 0, maximum: 1, default: 0.8, description: Library re-check and duplicate decisions at or above this confidence are applied automatically; can be overridden per document}
+        dedup_similarity: {type: number, minimum: 0.3, maximum: 0.99, default: 0.4, description: Question similarity above which an existing entry is checked as a possible duplicate}
+        full_recheck_ratio: {type: number, minimum: 0.05, maximum: 1, default: 0.5, description: Share of changed chunks above which a document change re-checks every answer that cites it}
         routing:
           type: object
           description: Category to expertise tag; unmatched categories go to the least-loaded admin

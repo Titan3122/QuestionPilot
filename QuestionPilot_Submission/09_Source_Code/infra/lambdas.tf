@@ -10,6 +10,7 @@ locals {
     wf_wait_token   = { handler = "lambdas.wf_wait_token.handler.handler", timeout = 30, memory = 256 }
     wf_export       = { handler = "lambdas.wf_export.handler.handler", timeout = 120, memory = 512 }
     wf_fail         = { handler = "lambdas.wf_fail.handler.handler", timeout = 30, memory = 256 }
+    maintenance     = { handler = "lambdas.maintenance.handler.handler", timeout = 900, memory = 1024 }
   }
 
   functions = merge(
@@ -34,7 +35,7 @@ locals {
     users           = { tables = ["users"], cognito = true }
     documents       = { rds = true, s3_docs = "rw", invoke_flag = true }
     questionnaires  = { tables = ["questionnaires", "questions", "tasks", "settings"], s3_q = "rw", sfn_start = true }
-    tasks           = { tables = ["users", "questionnaires", "questions", "tasks"], rds = true, bedrock = true, sfn_success = true }
+    tasks           = { tables = ["users", "questionnaires", "questions", "tasks", "settings"], rds = true, bedrock = true, sfn_success = true }
     library         = { rds = true, bedrock = true }
     dashboard       = { tables = ["questionnaires", "tasks", "settings"], rds = true }
     settings        = { tables = ["settings"] }
@@ -46,6 +47,7 @@ locals {
     wf_wait_token   = { tables = ["questionnaires", "tasks"], sfn_success = true }
     wf_export       = { tables = ["questionnaires", "questions"], s3_q = "rw" }
     wf_fail         = { tables = ["questionnaires"] }
+    maintenance     = { tables = ["users", "tasks", "settings"], rds = true, bedrock = true, s3_docs = "r" }
   }
   access = { for k, v in local.access_raw : k => merge(local.access_defaults, v) }
 

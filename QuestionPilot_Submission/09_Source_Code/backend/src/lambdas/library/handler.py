@@ -1,6 +1,6 @@
-"""Answer library: browse, semantic search, detail, retire (Implements F-39, F-40, F-41)."""
-from common import bedrock, db, rag
-from common.errors import not_found
+"""Answer library: browse, semantic search, detail, edit, history, revert, retire (Implements F-39, F-40, F-41, F-49)."""
+from common import bedrock, db, library, rag
+from common.errors import bad_request, not_found
 from common.http import Router
 from common.validation import validate
 
@@ -8,6 +8,8 @@ router = Router()
 COLS = ("a.answer_id, a.question_text, a.answer_text, a.category, a.status, a.approved_by, a.use_count, a.outdated_reason, "
         + db.ts("a.approved_at"))
 SEARCH_SPEC = {"query": {"required": True, "min": 3, "max": 500}, "limit": {"type": "int", "min": 1, "max": 20}}
+EDIT_SPEC = {"question_text": {"min": 5, "max": 1000}, "answer_text": {"required": True, "min": 3, "max": 4000}, "note": {"max": 500}}
+REVERT_SPEC = {"version_no": {"type": "int", "required": True, "min": 1}}
 
 
 def _like(q: str) -> str:
@@ -58,11 +60,43 @@ def get_answer(req):
     return rows[0]
 
 
+@router.route("PUT", "/api/library/{answer_id}")
+def edit(req):
+    """Edit a saved answer (any signed-in user; every edit is versioned and can be reverted)."""
+    d = validate(req.json(), EDIT_SPEC)
+    res = library.apply_change(req.path_params["answer_id"], answer=d["answer_text"], question=d.get("question_text"),
+                               change_type="EDIT", applied_by=req.name, reason=d.get("note") or "Edited in the library")
+    if not res:
+        raise not_found("Library answer")
+    return get_answer(req)
+
+
+@router.route("GET", "/api/library/{answer_id}/versions")
+def history(req):
+    if not library.get_entry(req.path_params["answer_id"]):
+        raise not_found("Library answer")
+    items = library.versions(req.path_params["answer_id"])
+    for v in items:
+        if v.get("confidence") is not None:
+            v["confidence"] = round(float(v["confidence"]), 3)
+    return {"items": items}
+
+
+@router.route("POST", "/api/library/{answer_id}/revert")
+def revert(req):
+    d = validate(req.json(), REVERT_SPEC)
+    if not library.get_entry(req.path_params["answer_id"]):
+        raise not_found("Library answer")
+    if not library.revert(req.path_params["answer_id"], d["version_no"], req.name):
+        raise bad_request(f"Version {d['version_no']} does not exist", field="version_no")
+    return get_answer(req)
+
+
 @router.route("DELETE", "/api/library/{answer_id}")
 def retire(req):
     req.require_admin()
-    n = db.execute("UPDATE library_answers SET status = 'RETIRED' WHERE answer_id = :a", {"a": req.path_params["answer_id"]})
-    if not n:
+    if not library.apply_change(req.path_params["answer_id"], change_type="RETIRE", status="RETIRED", applied_by=req.name,
+                                reason="Deleted from the library"):
         raise not_found("Library answer")
     return 204, None
 

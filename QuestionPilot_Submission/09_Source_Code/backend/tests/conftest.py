@@ -104,11 +104,38 @@ class FakeBedrock:
         return json.dumps({"answer": "We encrypt all data with AES-256 [1].", "sufficient": True, "support": 0.95, "category": "security"})
 
 
+    tool_calls = None
+    tool_override = None  # set in a test to force a reply: dict (tool input) or None (malformed)
+
+    def converse_tool(self, system, user, tool, max_tokens=800):
+        """Structured replies for the re-check and duplicate tools, keyed on the text, like a well-behaved model."""
+        self.tool_calls = (self.tool_calls or []) + [(tool["name"], user)]
+        usage = {"inputTokens": len(user) // 4, "outputTokens": 40}
+        if self.tool_override is not None:
+            data = self.tool_override if self.tool_override != "malformed" else {"decision": "maybe"}
+        elif tool["name"] == "record_recheck":
+            new = user.split("NEW SOURCE:")[-1]
+            if "removed" in new or not new.strip():
+                data = {"decision": "obsolete", "confidence": 0.9, "reason": "The section was removed.", "quote": ""}
+            elif "180 days" in new and "90 days" in user.split("NEW SOURCE:")[0].split("OLD SOURCE")[0]:
+                data = {"decision": "update", "new_answer": "We retain security logs for 180 days.", "confidence": 0.95,
+                        "reason": "Retention changed from 90 to 180 days.", "quote": "Logs are retained for 180 days."}
+            else:
+                data = {"decision": "keep", "confidence": 0.9, "reason": "Still true.", "quote": new.strip().split("\n")[-1][:80]}
+        else:
+            ex, nw = user.split("NEW ENTRY")
+            same_topic = any(k in ex.lower() and k in nw.lower() for k in self.TOPICS)
+            data = ({"classification": "duplicate", "better": "new", "confidence": 0.95, "reason": "Same question."} if same_topic
+                    else {"classification": "distinct", "better": "same", "confidence": 0.9, "reason": "Different topics."})
+        return {"input": data, "usage": usage, "model_id": "fake-model"}
+
+
 @pytest.fixture
 def fake_bedrock(monkeypatch):
     fb = FakeBedrock()
     monkeypatch.setattr(bedrock, "embed", fb.embed)
     monkeypatch.setattr(bedrock, "converse", fb.converse)
+    monkeypatch.setattr(bedrock, "converse_tool", fb.converse_tool)
     return fb
 
 

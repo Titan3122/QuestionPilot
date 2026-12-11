@@ -45,7 +45,14 @@ def task_detail(item: dict) -> dict:
     d.update({"question": item.get("question", ""), "draft_answer": item.get("draft_answer", ""),
               "confidence": float(item.get("confidence", 0)), "sources": item.get("sources", []),
               "new_draft": item.get("new_draft"), "new_sources": item.get("new_sources", []),
-              "outdated_reason": item.get("outdated_reason")})
+              "outdated_reason": item.get("outdated_reason"),
+              # re-check proposal (F-48) and duplicate check (F-50)
+              "answer_id": item.get("answer_id"), "proposal_decision": item.get("proposal_decision"),
+              "proposal_reason": item.get("proposal_reason"), "proposal_quote": item.get("proposal_quote"),
+              "threshold": float(item["threshold"]) if item.get("threshold") is not None else None,
+              "recheck_mode": item.get("recheck_mode"), "candidates": [
+                  {**c, "similarity": float(c.get("similarity", 0)), "confidence": float(c.get("confidence", 0))} for c in item.get("candidates", [])],
+              "member_answer_id": item.get("member_answer_id")})
     return d
 
 

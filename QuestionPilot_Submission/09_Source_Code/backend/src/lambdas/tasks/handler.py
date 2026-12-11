@@ -1,15 +1,17 @@
-"""Review and re-validation tasks (Implements F-19 to F-21, F-35 to F-38)."""
+"""Review, re-validation and duplicate tasks (Implements F-19 to F-21, F-35 to F-38, F-50)."""
 from boto3.dynamodb.conditions import Attr, Key
 
-from common import bedrock, config, db, present, rag, store, workflow
+from common import bedrock, config, db, library, present, rag, store, workflow
 from common.errors import ApiError, bad_request, conflict, forbidden, not_found
 from common.http import Router
 from common.validation import validate
 
 router = Router()
-RESOLVE_SPEC = {"action": {"required": True, "enum": ["APPROVE", "EDIT", "REASSIGN", "APPROVE_NEW", "KEEP_OLD", "RETIRE"]},
-                "answer": {"min": 3, "max": 4000}, "assignee_id": {"max": 100}, "note": {"max": 500}}
-ALLOWED = {"REVIEW": {"APPROVE", "EDIT", "REASSIGN"}, "REVALIDATE": {"APPROVE_NEW", "EDIT", "KEEP_OLD", "RETIRE", "REASSIGN"}}
+RESOLVE_SPEC = {"action": {"required": True, "enum": ["APPROVE", "EDIT", "REASSIGN", "APPROVE_NEW", "KEEP_OLD", "RETIRE", "KEEP_BOTH", "MERGE", "DISCARD"]},
+                "answer": {"min": 3, "max": 4000}, "assignee_id": {"max": 100}, "note": {"max": 500},
+                "target_id": {"max": 100}, "use_new_text": {"type": "bool"}}
+ALLOWED = {"REVIEW": {"APPROVE", "EDIT", "REASSIGN"}, "REVALIDATE": {"APPROVE_NEW", "EDIT", "KEEP_OLD", "RETIRE", "REASSIGN"},
+           "DEDUP": {"KEEP_BOTH", "MERGE", "DISCARD", "REASSIGN"}}
 
 
 def tbl():
@@ -68,8 +70,10 @@ def _resolve_review(req, task, d):
     store.table(config.T_QUESTIONNAIRES).update_item(Key={"questionnaire_id": qid}, UpdateExpression="ADD reviewed :one",
                                                      ExpressionAttributeValues={":one": 1})
     emb = bedrock.embed(task["question"])
-    rag.add_library_answer(store.new_id(), task["question"], answer, task.get("category", "general"), emb, req.name,
-                           task.get("sources", []), qid)  # F-36, F-37: approved answers feed the library
+    try:  # F-36, F-37, F-50: approved answers feed the library after the duplicate check
+        library.save_with_dedup(task["question"], answer, task.get("category", "general"), emb, req.name, task.get("sources", []), qid)
+    except Exception:  # the review itself must not fail because of the library; save without the check
+        rag.add_library_answer(store.new_id(), task["question"], answer, task.get("category", "general"), emb, req.name, task.get("sources", []), qid)
 
 
 def _resolve_revalidate(req, task, d):
@@ -77,7 +81,8 @@ def _resolve_revalidate(req, task, d):
     if not db.query("SELECT 1 AS x FROM library_answers WHERE answer_id = :a", {"a": aid}):
         raise not_found("Library answer")
     if action == "RETIRE":  # F-21
-        db.execute("UPDATE library_answers SET status = 'RETIRED' WHERE answer_id = :a", {"a": aid})
+        library.apply_change(aid, change_type="RETIRE", status="RETIRED", applied_by=req.name,
+                             reason=task.get("proposal_reason") or "Retired during re-validation")
         return
     if action == "KEEP_OLD":  # F-20
         if not task.get("new_version"):
@@ -94,13 +99,34 @@ def _resolve_revalidate(req, task, d):
         text = task.get("new_draft")
         if not text:
             raise bad_request("There is no regenerated answer; use EDIT or RETIRE")
-    with db.transaction() as tx:
-        db.execute("UPDATE library_answers SET answer_text = :t, status = 'CURRENT', outdated_reason = NULL, approved_by = :u, approved_at = now() WHERE answer_id = :a",
-                   {"t": text, "u": req.name, "a": aid}, tx)
-        db.execute("DELETE FROM library_sources WHERE answer_id = :a", {"a": aid}, tx)
-        for s in task.get("new_sources", []):
-            db.execute("INSERT INTO library_sources (answer_id, doc_id, filename, version, chunk_id, snippet, score) VALUES (:a, :d, :f, :v, :c, :sn, :sc)",
-                       {"a": aid, "d": s["doc_id"], "f": s["filename"], "v": int(s["version"]), "c": int(s["chunk_id"]), "sn": s["snippet"], "sc": float(s["score"])}, tx)
+    library.apply_change(aid, answer=text, change_type="EDIT" if action == "EDIT" else "APPROVED_NEW", applied_by=req.name,
+                         confidence=None if action == "EDIT" else task.get("confidence"), reason=task.get("proposal_reason") or task.get("outdated_reason"),
+                         model_id=task.get("proposal_model"), doc_id=task.get("doc_id"), doc_version=task.get("new_version"))
+    new_sources = task.get("new_sources", [])
+    if new_sources:  # anchors move to the new version of the changed document
+        library.replace_anchors(aid, task["doc_id"], new_sources[:2])
+
+
+def _resolve_dedup(req, task, d):
+    """F-50: a new entry (or a batch-proposed member) that may duplicate existing entries."""
+    action, member = d["action"], task.get("member_answer_id")
+    cands = {c["answer_id"]: c for c in task.get("candidates", [])}
+    if action == "KEEP_BOTH":
+        if not member:
+            emb = bedrock.embed(task["question"])
+            library.create_entry(store.new_id(), task["question"], task["draft_answer"], task.get("category", "general"), emb,
+                                 task.get("approved_by") or req.name, task.get("sources", []), task.get("origin_questionnaire_id"))
+        return
+    if action == "MERGE":
+        target = d.get("target_id")
+        if target not in cands:
+            raise bad_request("'target_id' must be one of the candidate entries", field="target_id")
+        if d.get("use_new_text"):
+            library.apply_change(target, answer=task["draft_answer"], change_type="MERGE", applied_by=req.name,
+                                 reason="Merged with a duplicate; the newer wording was kept")
+    if member:  # MERGE or DISCARD of an existing entry found by the batch job: retire the duplicate
+        library.apply_change(member, change_type="MERGED_INTO", status="RETIRED", applied_by=req.name,
+                             reason=f"Duplicate of entry {d.get('target_id') or next(iter(cands), '')}")
 
 
 @router.route("POST", "/api/tasks/{task_id}/resolve")
@@ -119,7 +145,7 @@ def resolve(req):
         tbl().update_item(Key={"task_id": task["task_id"]}, UpdateExpression="SET assignee_id = :i, assignee_name = :n",
                           ExpressionAttributeValues={":i": target["user_id"], ":n": target["name"]})
         return present.task(tbl().get_item(Key={"task_id": task["task_id"]})["Item"])
-    (_resolve_review if task["type"] == "REVIEW" else _resolve_revalidate)(req, task, d)
+    {"REVIEW": _resolve_review, "REVALIDATE": _resolve_revalidate, "DEDUP": _resolve_dedup}[task["type"]](req, task, d)
     _finish(task, action, d.get("note"), req.name)
     if task.get("questionnaire_id"):
         workflow.resume_if_ready(task["questionnaire_id"])  # F-32

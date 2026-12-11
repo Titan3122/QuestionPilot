@@ -117,12 +117,30 @@ def test_first_version_is_ingested_without_flagging(ingest_env, fakedb, monkeypa
 
 
 def test_new_version_supersedes_old_and_triggers_outdated_detection(ingest_env, fakedb, monkeypatch):
-    fakedb.on(r"SELECT version FROM document_versions", [{"version": 1}])
+    fakedb.on(r"SELECT version FROM document_versions", [{"version": 1}]).on(r"MAX\(version\)", [{"v": 1}])
     monkeypatch.setattr(ing, "s3", lambda: FakeS3(b"Logs are retained for 180 days. " * 5))
     out = ing.handler(event("docs/policy-md/v2/Policy.md"))
     assert out["flagged"] is True
     assert fakedb.executed("UPDATE chunks SET active = FALSE") and fakedb.executed("SET status = 'SUPERSEDED'")
-    assert ingest_env.calls == [{"doc_id": "policy-md", "new_version": 2, "reason": "Policy.md changed to version 2"}]
+    assert ingest_env.calls == [{"doc_id": "policy-md", "new_version": 2, "previous_version": 1, "reason": "Policy.md changed to version 2"}]
+
+
+def test_unchanged_chunks_reuse_the_previous_embedding(ingest_env, fakedb, monkeypatch):
+    """F-46: a section whose normalised text did not change copies its embedding; only changed sections are embedded."""
+    from common import sections
+    v1 = "# Policy\n\n## Encryption\n\nAll data is encrypted with AES-256 at rest and TLS in transit, always.\n\n## Logs\n\nLogs are kept for 90 days in a central store."
+    v2 = v1.replace("90 days", "180 days").replace("AES-256 at rest", "**AES-256** at rest")  # one real change, one formatting-only change
+    old_chunks = sections.build_chunks(v1)
+    fakedb.on(r"MAX\(version\)", [{"v": 1}]).on(r"SELECT chunk_id, content_hash FROM chunks",
+                                                [{"chunk_id": 100 + c["idx"], "content_hash": c["hash"]} for c in old_chunks])
+    embedded = []
+    monkeypatch.setattr(bedrock, "embed", lambda t: embedded.append(t) or [0.1] * 4)
+    monkeypatch.setattr(ing, "s3", lambda: FakeS3(v2.encode()))
+    out = ing.handler(event("docs/policy-md/v2/Policy.md"))
+    copies = fakedb.executed("SELECT :d, :v, :i, :t, embedding")
+    assert out["embedded"] == 1 and len(embedded) == 1 and "180 days" in embedded[0]
+    assert len(copies) == out["chunks"] - 1 and {c[2]["old"] for c in copies} <= {100 + c["idx"] for c in old_chunks}
+    assert all(c[2]["h"] for c in fakedb.executed("INSERT INTO chunks"))  # every chunk stores its content hash
 
 
 def test_unreadable_pdf_marks_version_failed_without_raising(ingest_env, fakedb, monkeypatch):

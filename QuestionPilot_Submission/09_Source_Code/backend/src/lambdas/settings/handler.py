@@ -9,7 +9,10 @@ SPEC = {"auto_approve_threshold": {"type": "number", "required": True, "min": 0.
         "reuse_similarity": {"type": "number", "min": 0.8, "max": 0.99},
         "manual_minutes_per_question": {"type": "int", "required": True, "min": 1, "max": 240},
         "review_minutes_per_question": {"type": "int", "required": True, "min": 1, "max": 240},
-        "routing": {"type": "dict", "required": True}}
+        "routing": {"type": "dict", "required": True},
+        "library_auto_apply_threshold": {"type": "number", "min": 0, "max": 1},
+        "dedup_similarity": {"type": "number", "min": 0.3, "max": 0.99},
+        "full_recheck_ratio": {"type": "number", "min": 0.05, "max": 1}}
 
 
 def validate_settings(body) -> dict:
@@ -22,7 +25,8 @@ def validate_settings(body) -> dict:
             raise bad_request(f"Expertise for '{cat}' must be one of: {', '.join(EXPERTISE)}", field="routing")
     if d["review_minutes_per_question"] >= d["manual_minutes_per_question"]:
         raise bad_request("Review minutes must be lower than manual minutes", field="review_minutes_per_question")
-    d.setdefault("reuse_similarity", config.DEFAULT_SETTINGS["reuse_similarity"])
+    for k in ("reuse_similarity", "library_auto_apply_threshold", "dedup_similarity", "full_recheck_ratio"):
+        d.setdefault(k, config.DEFAULT_SETTINGS[k])
     return d
 
 

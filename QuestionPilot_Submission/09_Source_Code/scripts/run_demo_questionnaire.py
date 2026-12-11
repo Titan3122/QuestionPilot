@@ -5,8 +5,11 @@ the results with demo_data/helios_questionnaire/expected_outcomes.csv.
 Uses the same API code as the web app (the questionnaires Lambda), acting as the first admin
 account, so the questionnaire also appears in that admin's web view.
 
-Usage: python3 scripts/run_demo_questionnaire.py
+Usage: python3 scripts/run_demo_questionnaire.py                       # Helios, scored against expected_outcomes.csv
+       python3 scripts/run_demo_questionnaire.py --orion               # Orion: questions that reword library entries
+                                                                        # (shows the duplicate check of the answer library)
 """
+import argparse
 import csv
 import json
 import sys
@@ -32,6 +35,18 @@ def admin_claims():
     return {"sub": a["user_id"], "email": a["email"], "name": a.get("name", "Admin"), "cognito:groups": "[admin]"}
 
 
+def library_counts():
+    """Library size and open DEDUP tasks, through the same APIs the web app uses."""
+    lam, claims = boto3.client("lambda", region_name=REGION), admin_claims()
+    ev = lambda m, p, r, q=None: {"routeKey": f"{m} {r}", "rawPath": p, "pathParameters": {}, "queryStringParameters": q,
+                                  "requestContext": {"http": {"method": m, "path": p}, "authorizer": {"jwt": {"claims": claims}}}}
+    lib = json.loads(json.loads(lam.invoke(FunctionName="questionpilot-library", Payload=json.dumps(
+        ev("GET", "/api/library", "/api/library", {"status": "CURRENT", "limit": "1"})).encode())["Payload"].read())["body"])
+    tasks = json.loads(json.loads(lam.invoke(FunctionName="questionpilot-tasks", Payload=json.dumps(
+        ev("GET", "/api/tasks", "/api/tasks", {"assignee_id": "all"})).encode())["Payload"].read())["body"])
+    return {"entries": lib.get("total", 0), "dedup": sum(1 for t in tasks.get("items", []) if t["type"] == "DEDUP")}
+
+
 def call(lam, claims, method, path, route, params=None, body=None, query=None):
     event = {"routeKey": f"{method} {route}", "rawPath": path, "pathParameters": params or {}, "queryStringParameters": query,
              "requestContext": {"http": {"method": method, "path": path}, "authorizer": {"jwt": {"claims": claims}}},
@@ -44,13 +59,18 @@ def call(lam, claims, method, path, route, params=None, body=None, query=None):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--orion", action="store_true")
+    args = ap.parse_args()
     lam = boto3.client("lambda", region_name=REGION)
     claims = admin_claims()
-    wb = next(FOLDER.glob("*.xlsx"))
+    folder = ROOT / "demo_data" / ("orion_questionnaire" if args.orion else "helios_questionnaire")
+    wb = next(folder.glob("*.xlsx"))
+    before = library_counts()
     data = wb.read_bytes()
 
     up = call(lam, claims, "POST", "/api/questionnaires/upload-url", "/api/questionnaires/upload-url",
-              body={"filename": wb.name, "size": len(data), "customer": "Helios Health"})
+              body={"filename": wb.name, "size": len(data), "customer": "Orion Retail" if args.orion else "Helios Health"})
     qid = up["questionnaire_id"]
     urllib.request.urlopen(urllib.request.Request(up["upload_url"], data=data, method="PUT",
                                                   headers={**up["headers"], "Content-Length": str(len(data))})).read()
@@ -72,6 +92,17 @@ def main():
     items = call(lam, claims, "GET", f"/api/questionnaires/{qid}/questions", "/api/questionnaires/{questionnaire_id}/questions", p,
                  query={"limit": "200"})["items"]
     items.sort(key=lambda i: i["row"])
+    if args.orion:
+        with open(folder / "expected_outcomes.csv", newline="", encoding="utf-8") as f:
+            expected = list(csv.DictReader(f))
+        print(f"\n{'ref':7} {'origin':9} {'level':6} {'status':13} answer")
+        for exp, it in zip(expected, items):
+            print(f"{exp['ref']:7} {it['origin']:9} {it['confidence_level']:6} {it['status']:13} {(it.get('answer') or '')[:70]}")
+        after = library_counts()
+        print(f"\nLibrary entries: {before['entries']} -> {after['entries']} | open duplicate reviews: {before['dedup']} -> {after['dedup']}")
+        print("Rewordings of saved questions are reused (origin LIBRARY) or merged by the duplicate check instead of adding new entries.")
+        print(f"\nQuestionnaire id: {qid}")
+        return
     with open(FOLDER / "expected_outcomes.csv", newline="", encoding="utf-8") as f:
         expected = list(csv.DictReader(f))
 

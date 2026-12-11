@@ -6,6 +6,8 @@ upload URL (as an admin), PUTs the file, and the S3 event starts ingestion.
 
 Usage: python3 scripts/upload_demo_docs.py            # the 6 documents in demo_data/northwind_docs
        python3 scripts/upload_demo_docs.py --v2       # the updated policy (tests OUTDATED detection)
+       python3 scripts/upload_demo_docs.py --v3       # one section changed, one removed, one whitespace-only (tests the diff re-check)
+       python3 scripts/upload_demo_docs.py --file path/to/Policy.docx
 """
 import argparse
 import json
@@ -39,12 +41,15 @@ def call(lam, method, path, body=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--v2", action="store_true", help="upload demo_data/northwind_docs_v2 instead")
+    ap.add_argument("--v3", action="store_true", help="upload demo_data/northwind_docs_v3 instead")
+    ap.add_argument("--file", help="upload one file")
     ap.add_argument("--region", default="us-east-1")
     args = ap.parse_args()
-    folder = ROOT / "demo_data" / ("northwind_docs_v2" if args.v2 else "northwind_docs")
+    folder = ROOT / "demo_data" / ("northwind_docs_v3" if args.v3 else "northwind_docs_v2" if args.v2 else "northwind_docs")
+    files = [Path(args.file)] if args.file else sorted(folder.iterdir())
     lam = boto3.client("lambda", region_name=args.region)
 
-    for f in sorted(folder.iterdir()):
+    for f in files:
         data = f.read_bytes()
         cat = next((c for k, c in CATEGORY.items() if f.name.lower().startswith(k)), "general")
         up = call(lam, "POST", "/api/documents/upload-url", {"filename": f.name, "size": len(data), "category": cat})
