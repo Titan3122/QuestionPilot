@@ -1,4 +1,6 @@
 # Runtime dependencies bundled into the Lambda zip (pure Python, so the zip is platform independent).
-# boto3 is provided by the Lambda runtime.
 openpyxl==3.1.5
 pypdf==5.1.0
+# boto3 is bundled too, not taken from the Lambda runtime: the runtime's copy can be older than the Cognito
+# AdminDeleteSoftwareToken operation (August 2026) that the user-management function uses to reset two-step sign-in.
+boto3

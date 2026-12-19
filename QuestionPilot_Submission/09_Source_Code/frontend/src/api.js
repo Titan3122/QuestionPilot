@@ -36,6 +36,10 @@ async function request(method, path, body) {
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     const e = data?.error || {};
+    if (e.code === 'MFA_REQUIRED') { // signed in with a password only: sign out, the sign-in screen sets up the app
+      signOut();
+      window.dispatchEvent(new Event('qp-signed-out'));
+    }
     throw new ApiError(res.status, e.code || 'ERROR', e.message || `Request failed (${res.status})`, e.details);
   }
   return data;
@@ -52,6 +56,7 @@ export const api = {
   createUser: (b) => request('POST', '/users', b),
   updateUser: (id, b) => request('PATCH', `/users/${id}`, b),
   resetPassword: (id) => request('POST', `/users/${id}/reset-password`),
+  resetMfa: (id) => request('POST', `/users/${id}/reset-mfa`),
   documents: () => request('GET', '/documents'),
   document: (id) => request('GET', `/documents/${id}`),
   documentUploadUrl: (b) => request('POST', '/documents/upload-url', b),

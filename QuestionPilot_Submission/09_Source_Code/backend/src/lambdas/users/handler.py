@@ -114,4 +114,24 @@ def reset_password(req):
     return {**present.user(item), "temporary_password": pw}
 
 
+@router.route("POST", "/api/users/{user_id}/reset-mfa")
+def reset_mfa(req):
+    """Remove the user's authenticator app (lost phone). The next sign-in asks them to set up a new one.
+
+    AdminDeleteSoftwareToken deletes the registered secret itself. Only turning the MFA preference off is not enough:
+    Cognito keeps the old secret, and codes from the old phone keep working.
+    """
+    req.require_admin()
+    item = store.table(config.T_USERS).get_item(Key={"user_id": req.path_params["user_id"]}).get("Item")
+    if not item:
+        raise not_found("User")
+    try:
+        cognito().admin_delete_software_token(UserPoolId=pool(), Username=item["email"])
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ResourceNotFoundException":  # no authenticator registered: nothing to remove
+            raise
+    cognito().admin_user_global_sign_out(UserPoolId=pool(), Username=item["email"])
+    return present.user(item)
+
+
 handler = router.handler

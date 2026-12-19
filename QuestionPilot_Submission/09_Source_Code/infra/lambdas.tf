@@ -75,6 +75,7 @@ locals {
     EMBED_MODEL_ID        = var.embed_model_id
     LLM_MODEL_ID          = var.llm_model_id
     USER_POOL_ID          = aws_cognito_user_pool.main.id
+    MFA_REQUIRED          = var.mfa_required ? "true" : "false"
     STATE_MACHINE_ARN     = local.state_machine_arn
     FLAG_FUNCTION         = local.flag_function_name
   }
@@ -111,7 +112,14 @@ locals {
       a.cognito ? [{
         Effect = "Allow"
         Action = ["cognito-idp:AdminCreateUser", "cognito-idp:AdminAddUserToGroup", "cognito-idp:AdminRemoveUserFromGroup", "cognito-idp:AdminUpdateUserAttributes",
-        "cognito-idp:AdminEnableUser", "cognito-idp:AdminDisableUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminSetUserPassword", "cognito-idp:AdminGetUser"]
+        "cognito-idp:AdminEnableUser", "cognito-idp:AdminDisableUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminSetUserPassword", "cognito-idp:AdminGetUser",
+        "cognito-idp:AdminDeleteSoftwareToken"]
+        Resource = aws_cognito_user_pool.main.arn
+      }] : [],
+      # Every API function checks that the caller has set up two-step sign-in (common/mfa.py).
+      contains(keys(local.api_functions), k) ? [{
+        Effect   = "Allow"
+        Action   = ["cognito-idp:AdminGetUser"]
         Resource = aws_cognito_user_pool.main.arn
       }] : [],
       a.s3_docs != "" ? [{

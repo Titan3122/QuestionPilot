@@ -45,6 +45,12 @@ variable "monthly_budget_usd" {
   default     = 100
 }
 
+variable "mfa_required" {
+  description = "Require two-step sign-in (authenticator app) for every API request. Set to false only to undo the feature."
+  type        = bool
+  default     = true
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30

@@ -74,6 +74,34 @@ def test_reset_password_returns_new_one_time_password(aws):
     assert s == 200 and body["temporary_password"] != created["temporary_password"]
 
 
+def test_reset_mfa_deletes_the_authenticator_and_signs_out(aws, monkeypatch):
+    from botocore.exceptions import ClientError
+    _, created = call(users_h, "POST /api/users", body=NEW)
+    calls = []
+    registered = {"new.person@x.io"}
+
+    class FakeCognito:
+        def admin_delete_software_token(self, **kw):
+            calls.append(("delete", kw))
+            if kw["Username"] not in registered:
+                raise ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "none"}}, "AdminDeleteSoftwareToken")
+            registered.discard(kw["Username"])
+
+        def admin_user_global_sign_out(self, **kw):
+            calls.append(("signout", kw))
+
+    monkeypatch.setattr(users_h, "cognito", lambda: FakeCognito())
+    s, body = call(users_h, "POST /api/users/{user_id}/reset-mfa", path={"user_id": created["user_id"]})
+    assert s == 200 and body["email"] == "new.person@x.io"
+    assert calls[0] == ("delete", {"UserPoolId": aws["pool"], "Username": "new.person@x.io"})
+    assert calls[1][0] == "signout"
+    # A second reset, with no authenticator left to delete, still succeeds and signs the user out.
+    assert call(users_h, "POST /api/users/{user_id}/reset-mfa", path={"user_id": created["user_id"]})[0] == 200
+    assert calls[3][0] == "signout"
+    assert call(users_h, "POST /api/users/{user_id}/reset-mfa", path={"user_id": "nope"})[0] == 404
+    assert call(users_h, "POST /api/users/{user_id}/reset-mfa", user="u2", groups="[user]", path={"user_id": "x"})[0] == 403
+
+
 def test_list_users_sorted_by_name(aws, users):
     s, body = call(users_h, "GET /api/users")
     assert [u["name"] for u in body["items"]] == ["Admin A", "Pat Privacy", "Sam Security"]

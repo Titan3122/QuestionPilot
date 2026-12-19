@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { Alert, Badge, Loading, pct, useLoad } from '../components/ui.jsx';
+import { useSession } from '../session.jsx';
 
 // Screen 03.
 export default function Dashboard() {
+  const { me } = useSession();
   const d = useLoad(api.dashboard);
   const recent = useLoad(() => api.questionnaires());
   if (d.loading) return <Loading />;
@@ -33,7 +35,8 @@ export default function Dashboard() {
         <div className="card">
           <h3>Attention needed</h3>
           <div className="row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
-            <Link to="/library?status=OUTDATED"><Badge value="OUTDATED">{x.outdated_answers} outdated answers</Badge></Link>
+            {/* Outdated answers are the administrator's overview; a user gets them as REVALIDATE tasks under open tasks. */}
+            {me.role === 'admin' && <Link to="/library?status=OUTDATED"><Badge value="OUTDATED">{x.outdated_answers} outdated answers</Badge></Link>}
             <Link to="/tasks"><Badge value="OPEN">{x.open_tasks} open tasks</Badge></Link>
             <span className="hint">Library: {x.library_size} saved answers</span>
           </div>

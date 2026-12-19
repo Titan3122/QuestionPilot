@@ -15,6 +15,8 @@ export default function Users() {
   const [error, setError] = useState('');
   const [secret, setSecret] = useState(null);
   const [reset, setReset] = useState(null);
+  const [resetMfa, setResetMfa] = useState(null);
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
   const blank = { mode: 'new', email: '', name: '', role: 'user', expertise: [] };
@@ -52,6 +54,9 @@ export default function Users() {
           {' '}<button className="btn small" onClick={() => setSecret(null)}>Dismiss</button>
         </Alert>
       )}
+      {notice && (
+        <Alert kind="ok">{notice} <button className="btn small" onClick={() => setNotice('')}>Dismiss</button></Alert>
+      )}
       <div className="card">
         {users.loading ? <Loading /> : (
           <table>
@@ -63,6 +68,7 @@ export default function Users() {
                 <td className="row">
                   <button className="btn small" onClick={() => { setForm({ mode: 'edit', ...u }); setErrors({}); setError(''); }}>Edit</button>
                   <button className="btn small" onClick={() => setReset(u)}>Reset password</button>
+                  <button className="btn small" onClick={() => setResetMfa(u)}>Reset two-step</button>
                   {u.user_id !== me.user_id && <button className="btn small" onClick={() => setActive(u, !u.active)}>{u.active ? 'Disable' : 'Enable'}</button>}
                 </td>
               </tr>
@@ -91,6 +97,17 @@ export default function Users() {
         <Confirm title="Reset password?" confirmLabel="Reset" onCancel={() => setReset(null)}
           onConfirm={async () => { try { const r = await api.resetPassword(reset.user_id); setSecret({ email: r.email, password: r.temporary_password }); setReset(null); } catch (e) { setError(e.message); setReset(null); } }}>
           {reset.name} is signed out everywhere and receives a new temporary password.
+        </Confirm>
+      )}
+      {resetMfa && (
+        <Confirm title="Reset two-step sign-in?" confirmLabel="Reset" onCancel={() => setResetMfa(null)}
+          onConfirm={async () => {
+            const u = resetMfa;
+            setResetMfa(null); setError('');
+            try { await api.resetMfa(u.user_id); setNotice(`Two-step sign-in was reset for ${u.email}. They set up their authenticator app again at the next sign-in.`); }
+            catch (e) { setError(e.message); }
+          }}>
+          Use this when {resetMfa.name} lost or replaced their phone. Their authenticator app stops working, they are signed out everywhere, and the next sign-in asks them to add the app again.
         </Confirm>
       )}
     </>

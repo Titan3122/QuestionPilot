@@ -15,6 +15,7 @@ locals {
         "POST /api/users",
         "PATCH /api/users/{user_id}",
         "POST /api/users/{user_id}/reset-password",
+        "POST /api/users/{user_id}/reset-mfa",
       ]
     }
     documents = {

@@ -7,6 +7,7 @@ info:
 
     * Every request needs `Authorization: Bearer <Cognito ID token>`.
     * Roles come from the Cognito group claim: `admin` or `user`. Operations marked **admin only** return 403 for `user`.
+    * Two-step sign-in is required: a user who has not set up an authenticator app gets 403 with code `MFA_REQUIRED` on every operation.
     * All paths are served below the CloudFront domain, so the browser calls them same-origin.
     * Errors always use the `Error` schema.
 servers:
@@ -80,6 +81,17 @@ paths:
       parameters: [{$ref: '#/components/parameters/UserId'}]
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/UserWithPassword'}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/users/{user_id}/reset-mfa:
+    post:
+      tags: [Users]
+      operationId: resetUserMfa
+      summary: Delete the user's registered authenticator app (its secret, so codes from the old phone stop working) and sign them out everywhere; they set up a new one at the next sign-in (admin only)
+      parameters: [{$ref: '#/components/parameters/UserId'}]
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/User'}}}}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
 

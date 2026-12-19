@@ -27,4 +27,5 @@ Folders 01 to 12 follow the lecturer's guidelines.
 ## Still to do before submitting
 
 1. Put the two passwords into `10_Access_Page/Access_Page.md` (this copy only; never commit them to Git).
-2. Optional: replace the screenshots in 07 and 08 with ones from the live system.
+2. After deploying two-step sign-in: sign in once with each account, copy the setup key the site shows before entering the code, and put both keys into the same copy of `Access_Page.md` (never commit them to Git). If a key was not copied, use **Reset two-step** in **Users** (or the CLI command in `INSTALL.md`) and set the account up again.
+3. Optional: replace the screenshots in 07 and 08 with ones from the live system.

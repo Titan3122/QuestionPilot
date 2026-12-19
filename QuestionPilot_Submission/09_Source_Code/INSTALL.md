@@ -67,6 +67,7 @@ Either way, the deployment keeps its state in `09_Source_Code/infra/terraform.tf
 ## 3. First sign-in and demo
 
 1. Open the printed address and sign in as the admin with the printed password. The accounts created by `deploy.sh` already have permanent passwords, so the site does not ask for a new one. Accounts that an administrator creates later in the **Users** page get a temporary password and must choose their own at first sign-in.
+   **Two-step sign-in is required.** At the first sign-in every account sets up an authenticator app on a phone (Google Authenticator, Microsoft Authenticator or similar): add an account in the app with the setup key the page shows, then enter the 6-digit code. Every later sign-in asks for the current code. If someone loses their phone, an administrator chooses **Reset two-step** for them in **Users**. If the only administrator lost theirs, run in the deployment shell: `aws cognito-idp admin-delete-software-token --user-pool-id $(terraform -chdir=infra output -raw user_pool_id) --username <email>`. The scripts in `scripts/` call the functions directly with AWS credentials and are not affected.
 2. The demo files are already in this package, in `demo_data/` (unzip the package on the computer whose browser you use, because the web page uploads files from that computer): `northwind_docs/` holds the company Northwind's policies and `helios_questionnaire/` a customer's 40-question questionnaire. To regenerate them (optional) run `pip install python-docx openpyxl` and then `python3 generate_demo_data.py` from inside the `demo_data` folder.
 3. In **Documents**, upload the files in `northwind_docs/` and wait until each shows READY. Alternatively, from the deployment shell (e.g. CloudShell) run `python3 scripts/upload_demo_docs.py`, which uploads the same 6 files through the API and waits until they are READY (`--v2` uploads the updated policy for step 7). On a brand-new AWS account, Bedrock calls can be refused for the first hours with "Your account is currently being verified"; documents then show FAILED. Wait until AWS finishes the verification and upload them again.
 4. In **Questionnaires**, upload `helios_questionnaire/Helios_Vendor_Security_Questionnaire.xlsx` and start it with the proposed columns. Alternatively, `python3 scripts/run_demo_questionnaire.py` runs it from the shell as the admin and prints each answer next to the expected outcome.
@@ -123,7 +124,7 @@ This deletes all resources and data. Check the AWS Billing console the next day 
 ```bash
 cd backend
 pip install -r requirements.txt -r requirements-dev.txt
-python -m pytest                 # 181 tests, about a minute
+python -m pytest                 # 184 tests, about a minute
 
 cd ../frontend
 npm install && npm test          # client validation
@@ -156,6 +157,8 @@ npm run build                    # production build must succeed
 | Every document change re-checks all answers (mode FULL on the Documents page) | The old version has no section hashes (installed before the re-check feature): run `python3 scripts/maintenance.py backfill` once. FULL is also used on purpose when more than half the sections changed. |
 | `backfill`, `embed-answers` or a bulk upload of documents is slow, with `ThrottlingException` retries in the logs | Titan Embeddings allows about 60 requests per minute on new accounts. The jobs retry with back-off and finish; a few hundred sections take several minutes. Ask AWS Support for a higher quota if this happens often. |
 | `terraform` says the backend or the providers are not initialised, after CloudShell restarted | CloudShell clears `/tmp` on restart. Run `export TF_DATA_DIR=/tmp/tfdata PATH=$PATH:~/bin` and `terraform init` in `infra` (`update.sh` and `deploy.sh` do the init for you). |
+| Sign-in works but every page shows an error, or you are sent back to the sign-in page | The account has no authenticator app yet (`MFA_REQUIRED`). Sign in again and finish the two-step set-up. |
+| "The code is not correct" although it was typed right | The phone's clock is off. Turn on automatic date and time on the phone and use the next code. |
 | A re-check result was applied automatically but is wrong | Open the answer in the **Library**, then **History**, and choose **Revert to this** on the earlier version. Raise the threshold for that document if it should always be reviewed. |
 
 ## 8. Cost while running

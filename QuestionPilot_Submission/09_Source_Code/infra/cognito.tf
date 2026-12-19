@@ -4,7 +4,14 @@ resource "aws_cognito_user_pool" "main" {
   name                     = "${local.prefix}-users"
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
-  mfa_configuration        = "OFF"
+  # Two-step sign-in with an authenticator app (TOTP). "OPTIONAL" can be switched on for an existing pool without
+  # replacing it (users and passwords stay). The app makes it mandatory: the sign-in screen sends every user without
+  # it to the set-up step, and the API refuses requests from such users (common/mfa.py, variable mfa_required).
+  mfa_configuration = "OPTIONAL"
+
+  software_token_mfa_configuration {
+    enabled = true
+  }
 
   admin_create_user_config {
     allow_admin_create_user_only = true # no self-registration; admins create users

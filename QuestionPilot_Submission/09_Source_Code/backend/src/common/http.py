@@ -104,6 +104,8 @@ class Router:
             req = Request(event)
             if not req.user_id:
                 raise ApiError(401, "UNAUTHORIZED", "Missing or invalid token")
+            from . import mfa
+            mfa.enforce(event, req)
             result = fn(req)
             if isinstance(result, tuple):
                 return response(result[0], result[1] if len(result) > 1 else None)
